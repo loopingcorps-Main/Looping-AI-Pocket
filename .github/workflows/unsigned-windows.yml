@@ -1,0 +1,66 @@
+name: Build unsigned Windows preview
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Checkout reviewed revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install pinned Node
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: '24.24.0'
+      - name: Restore pinned dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm exec --yes --package=pnpm@11.25.0 -- pnpm install --frozen-lockfile --ignore-scripts --store-dir .pnpm-store
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:electron_config_cache = Join-Path $PWD '.build-cache/electron'
+          node node_modules/electron/install.js
+          exit $LASTEXITCODE
+      - name: Typecheck and test
+        shell: pwsh
+        run: |
+          node node_modules/typescript/bin/tsc --noEmit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --experimental-strip-types --test tests/workspace.test.mjs tests/phase01a.test.mjs tests/institutional.test.mjs tests/signing-candidate.test.mjs
+          exit $LASTEXITCODE
+      - name: Build and verify unsigned candidate
+        shell: pwsh
+        run: |
+          node scripts/package.mjs win32 x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/prepare-signing.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $candidate = @(Get-ChildItem release -Directory -Filter 'win32-x64-signing-candidate-*')
+          if ($candidate.Count -ne 1) { throw 'Expected one fresh signing candidate' }
+          node scripts/check-signing-archive.mjs $candidate[0].FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path 'release/launcher-only' | Out-Null
+          Copy-Item -LiteralPath (Join-Path $candidate[0].FullName 'package/applications/windows-x64/Looping AI Pocket.exe') -Destination 'release/launcher-only/'
+          echo "CANDIDATE_PATH=$($candidate[0].FullName)" >> $env:GITHUB_ENV
+      - name: Upload unsigned candidate for review
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: unsigned-windows-personal-preview
+          path: ${{ env.CANDIDATE_PATH }}
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload unsigned project-owned launcher separately
+        id: launcher
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: unsigned-owned-native-launcher
+          path: release/launcher-only/Looping AI Pocket.exe
+          if-no-files-found: error
+          retention-days: 7
+# No provider integration, signing requests or public release steps until approval.
+
