@@ -1,6 +1,6 @@
 {
   "name": "looping-ai-pocket",
-  "version": "0.1.0",
+  "version": "0.1.5",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -10,8 +10,11 @@
     "package:mac": "node scripts/package.mjs darwin arm64"
   },
   "dependencies": {
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
     "react": "19.2.0",
-    "react-dom": "19.2.0"
+    "react-dom": "19.2.0",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",

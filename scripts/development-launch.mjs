@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Workspace, EARLY_DIRECTORIES } from '../packages/domain/workspace.ts';
+import {desktopPortableEnvironment} from '../packages/domain/portable-environment.ts';
 import { verifyArchive } from './signing-candidate.mjs';
 
 if (process.platform !== 'win32') throw new Error('This diagnostic entry point is for the Windows development host.');
@@ -20,15 +21,17 @@ if (fixtureIndex === -1) {
 const workspace = new Workspace(root);
 workspace.validateStorage();
 for (const folder of EARLY_DIRECTORIES) workspace.createDirectory(folder);
-const environment = { ...process.env };
-for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'NODE_PATH', 'ELECTRON_ENABLE_LOGGING', 'ELECTRON_LOG_FILE', 'ELECTRON_ENABLE_STACK_DUMPING']) delete environment[key];
-environment.POCKET_WORKSPACE = root;
-for (const name of ['TEMP', 'TMP', 'TMPDIR']) environment[name] = workspace.resolve('temp');
+const environment = desktopPortableEnvironment(workspace,process.env);
+delete environment.POCKET_OLLAMA_PERSONAL_TEST;
+if(process.argv.includes('--ollama-personal-test')&&workspace.deploymentProfile==='personal')environment.POCKET_OLLAMA_PERSONAL_TEST='1';
 const executable = candidate ? path.join(candidate,'package','applications','windows-x64','electron.exe') : path.resolve('node_modules/electron/dist/electron.exe');
 const application = path.resolve('dist/app');
 if (candidate) {
-  const plan = JSON.parse(fs.readFileSync(path.join(candidate,'SIGNING_PLAN.json'),'utf8'));
-  if (await verifyArchive(path.join(candidate,'package'),plan.appFiles) !== plan.archiveHeaderSha256) throw new Error('Candidate archive differs from signing plan');
+  const developmentPlan = path.join(candidate,'DEVELOPMENT_PLAN.json');
+  const planPath = fs.existsSync(developmentPlan) ? developmentPlan : path.join(candidate,'SIGNING_PLAN.json');
+  const plan = JSON.parse(fs.readFileSync(planPath,'utf8'));
+  if (plan.schemaVersion !== 1 || plan.profile !== 'personal') throw new Error('Invalid development runtime plan');
+  if (await verifyArchive(path.join(candidate,'package'),plan.appFiles) !== plan.archiveHeaderSha256) throw new Error('Candidate archive differs from verification plan');
 }
 console.log('Development fixture:', root);
 try {

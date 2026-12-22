@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import type { Preferences } from '../contracts/pocket.ts';
+import { isPerformanceProfile } from '../contracts/hardware.ts';
 import { Workspace } from './workspace.ts';
 
 const configPaths = (workspace: Workspace) => workspace.deploymentProfile === 'institutional'
@@ -13,8 +14,12 @@ export function validate(value: unknown): Preferences {
   if ((v.theme !== 'dark' && v.theme !== 'light') || typeof v.diagnostics !== 'boolean' ||
       typeof v.setupComplete !== 'boolean' || v.network !== 'offline') throw new Error('Invalid preferences');
   if (v.language !== undefined && v.language !== 'en' && v.language !== 'fr') throw new Error('Invalid language');
+  if (v.performanceProfile !== undefined && !isPerformanceProfile(v.performanceProfile)) throw new Error('Invalid performance profile');
+  if (v.nvidiaMonitoring !== undefined && typeof v.nvidiaMonitoring !== 'boolean') throw new Error('Invalid NVIDIA monitoring preference');
   return { schemaVersion: 1, theme: v.theme, diagnostics: v.diagnostics, setupComplete: v.setupComplete, network: 'offline',
-    ...(v.language === undefined ? {} : { language: v.language }) };
+    ...(v.language === undefined ? {} : { language: v.language }),
+    ...(v.performanceProfile === undefined ? {} : { performanceProfile: v.performanceProfile }),
+    ...(v.nvidiaMonitoring === undefined ? {} : { nvidiaMonitoring: v.nvidiaMonitoring }) };
 }
 function read(workspace: Workspace, relative: string): Preferences {
   const file = workspace.resolve(relative);

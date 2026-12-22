@@ -1,4 +1,5 @@
-import type { Preferences } from '../contracts/pocket.ts';
+import type { EditablePreferences } from '../contracts/pocket.ts';
+import { isPerformanceProfile } from '../contracts/hardware.ts';
 
 const ASSETS = new Set(['/index.html', '/renderer.js', '/renderer.css']);
 export function localAsset(url: string): string | null {
@@ -16,12 +17,17 @@ export function authorizeRequest(expectedSender: unknown, sender: unknown,
       url !== 'pocket://app/index.html' || closing) throw new Error('Unauthorized application request');
 }
 
-export function parseSettings(input: unknown): Pick<Preferences, 'theme' | 'diagnostics' | 'language'> {
+export function parseSettings(input: unknown): EditablePreferences {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid settings');
   const value = input as Record<string, unknown>;
-  if (Object.keys(value).some(key => !['theme', 'diagnostics', 'language'].includes(key)) ||
+  if (Object.keys(value).some(key => !['theme', 'diagnostics', 'language', 'performanceProfile', 'nvidiaMonitoring'].includes(key)) ||
       (value.theme !== 'dark' && value.theme !== 'light') ||
       typeof value.diagnostics !== 'boolean' ||
-      (value.language !== undefined && value.language !== 'en' && value.language !== 'fr')) throw new Error('Invalid settings');
-  return { theme: value.theme, diagnostics: value.diagnostics, ...(value.language === undefined ? {} : { language: value.language }) };
+      (value.language !== undefined && value.language !== 'en' && value.language !== 'fr') ||
+      (value.performanceProfile !== undefined && !isPerformanceProfile(value.performanceProfile)) ||
+      (value.nvidiaMonitoring !== undefined && typeof value.nvidiaMonitoring !== 'boolean')) throw new Error('Invalid settings');
+  return { theme: value.theme, diagnostics: value.diagnostics,
+    ...(value.language === undefined ? {} : { language: value.language }),
+    ...(value.performanceProfile === undefined ? {} : { performanceProfile: value.performanceProfile }),
+    ...(value.nvidiaMonitoring === undefined ? {} : { nvidiaMonitoring: value.nvidiaMonitoring }) };
 }

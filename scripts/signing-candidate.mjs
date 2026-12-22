@@ -7,6 +7,13 @@ import { NtExecutable, NtExecutableResource, Resource } from 'resedit';
 
 const APP_PREFIX = 'applications/windows-x64/';
 const APP_FILES = ['deployment.json','index.html','main.cjs','package.json','preload.cjs','renderer.css','renderer.js'];
+const DOCUMENT_APP_FILES = [...APP_FILES,'document-worker.mjs','pdf.mjs','pdf.worker.mjs','pdf-assets.zip','document-dependencies.txt'];
+const BUNDLED_DOCUMENT_APP_FILES = [...APP_FILES,'document-worker.cjs','pdf-assets.zip','document-dependencies.txt'];
+function approvedAppFiles(files){
+  const sorted=[...files].sort();
+  for(const inventory of [APP_FILES,DOCUMENT_APP_FILES,BUNDLED_DOCUMENT_APP_FILES])if(JSON.stringify(sorted)===JSON.stringify([...inventory].sort()))return inventory;
+  throw new Error('Unexpected archive file inventory');
+}
 const ASAR = APP_PREFIX + 'resources/app.asar';
 const ELECTRON = APP_PREFIX + 'electron.exe';
 const LAUNCHER = APP_PREFIX + 'Looping AI Pocket.exe';
@@ -85,8 +92,9 @@ export async function verifyArchive(packageRoot, expectedAppDigests) {
     if (fs.existsSync(path.join(packageRoot,APP_PREFIX,forbidden))) throw new Error('Unexpected loose or fallback application: '+forbidden);
   }
   const files = listPackage(archive).map(item => item.replace(/^[/\\]+/,'').replaceAll('\\','/')).sort();
-  if (JSON.stringify(files) !== JSON.stringify([...APP_FILES].sort())) throw new Error('Unexpected archive file inventory');
-  for (const file of APP_FILES) {
+  const inventory=approvedAppFiles(files);
+  if(JSON.stringify([...Object.keys(expectedAppDigests)].sort())!==JSON.stringify([...inventory].sort()))throw new Error('Unexpected verification plan inventory');
+  for (const file of inventory) {
     const contents = extractFile(archive,file);
     const integrity = statFile(archive,file).integrity;
     const expected = expectedAppDigests[file];
@@ -111,8 +119,8 @@ export async function prepareCandidate(sourceRoot, targetRoot) {
   const baseline = readBaseline(sourceRoot);
   const sourceApp = path.join(sourceRoot,APP_PREFIX,'resources/app');
   const actualAppFiles = fs.readdirSync(sourceApp).sort();
-  if (JSON.stringify(actualAppFiles)!==JSON.stringify([...APP_FILES].sort())) throw new Error('Unexpected loose app files');
-  const expectedAppDigests = Object.fromEntries(APP_FILES.map(file=>[file,baseline.get(APP_PREFIX+'resources/app/'+file).sha256]));
+  const inventory=approvedAppFiles(actualAppFiles);
+  const expectedAppDigests = Object.fromEntries(inventory.map(file=>[file,baseline.get(APP_PREFIX+'resources/app/'+file).sha256]));
   const appDeployment = JSON.parse(fs.readFileSync(path.join(sourceApp,'deployment.json'),'utf8'));
   if (appDeployment.schemaVersion !== 1 || appDeployment.profile !== 'personal') throw new Error('Only Personal Windows signing candidate is supported');
   fs.mkdirSync(targetRoot,{recursive:false});

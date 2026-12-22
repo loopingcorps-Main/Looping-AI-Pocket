@@ -66,15 +66,23 @@ internal static class PocketLauncher {
             using (var ownedLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
                 string runtime = Path.Combine(location, "electron.exe");
                 if (!File.Exists(runtime)) throw new IOException("Bundled Electron executable is missing.");
+                bool managed = File.Exists(Path.Combine(root, "updates", "installation.json")) || File.Exists(Path.Combine(root, "updates", "installation-recovery.json"));
+                if (managed) foreach (string relative in new[] { "runtime/update-bootstrap/profile", "runtime/update-bootstrap/session", "runtime/update-bootstrap/cache", "runtime/update-bootstrap/temp", "runtime/update-bootstrap/crash" }) CreateSafe(root, relative.Replace('/', Path.DirectorySeparatorChar));
+                string profilePath = managed ? Path.Combine(root, "runtime", "update-bootstrap", "profile") : Path.Combine(root, "runtime", "profile");
+                string cachePath = managed ? Path.Combine(root, "runtime", "update-bootstrap", "cache") : Path.Combine(root, "cache", "chromium");
+                string tempPath = managed ? Path.Combine(root, "runtime", "update-bootstrap", "temp") : Path.Combine(root, "temp");
                 ProcessStartInfo info = new ProcessStartInfo(runtime);
                 info.UseShellExecute = false;
                 info.WorkingDirectory = root;
-                info.Arguments = "--user-data-dir=" + Quote(Path.Combine(root, "runtime", "profile")) + " --disk-cache-dir=" + Quote(Path.Combine(root, "cache", "chromium")) + " --disable-background-networking --disable-http-cache --disable-component-update";
-                foreach (string key in new[] { "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "NODE_PATH", "ELECTRON_ENABLE_LOGGING", "ELECTRON_LOG_FILE", "ELECTRON_ENABLE_STACK_DUMPING" }) info.EnvironmentVariables.Remove(key);
+                info.Arguments = "--user-data-dir=" + Quote(profilePath) + " --disk-cache-dir=" + Quote(cachePath) + " --disable-background-networking --disable-http-cache --disable-component-update";
+                foreach (string key in new[] { "ELECTRON_RUN_AS_NODE", "NODE_OPTIONS", "NODE_PATH", "ELECTRON_ENABLE_LOGGING", "ELECTRON_LOG_FILE", "ELECTRON_ENABLE_STACK_DUMPING", "CHROME_LOG_FILE" }) info.EnvironmentVariables.Remove(key);
+                foreach (string key in new[] { "POCKET_MANAGED_BOOTSTRAP", "POCKET_MANAGED_CHILD", "POCKET_MANAGED_RUN_ID", "POCKET_MANAGED_SLOT_ID", "POCKET_MANAGED_VERSION" }) info.EnvironmentVariables.Remove(key);
+                if (managed) info.EnvironmentVariables["POCKET_MANAGED_BOOTSTRAP"] = "1";
                 info.EnvironmentVariables["POCKET_WORKSPACE"] = root;
-                info.EnvironmentVariables["TEMP"] = Path.Combine(root, "temp");
-                info.EnvironmentVariables["TMP"] = Path.Combine(root, "temp");
-                info.EnvironmentVariables["TMPDIR"] = Path.Combine(root, "temp");
+                foreach (string key in new[] { "TEMP", "TMP", "TMPDIR" }) info.EnvironmentVariables[key] = tempPath;
+                foreach (string key in new[] { "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME" }) info.EnvironmentVariables[key] = profilePath;
+                info.EnvironmentVariables["XDG_CACHE_HOME"] = cachePath;
+                info.EnvironmentVariables["CUDA_CACHE_PATH"] = cachePath;
                 IntPtr job = CreateOwnedJob();
                 try {
                     using (Process child = Process.Start(info)) {

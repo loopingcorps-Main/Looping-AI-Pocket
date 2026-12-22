@@ -66,9 +66,12 @@ func run() throws {
     process.executableURL = bundle.appendingPathComponent("Contents/MacOS/Electron")
     process.currentDirectoryURL = root
     var env = ProcessInfo.processInfo.environment
-    for key in ["ELECTRON_RUN_AS_NODE","NODE_OPTIONS","NODE_PATH","ELECTRON_ENABLE_LOGGING","ELECTRON_LOG_FILE","ELECTRON_ENABLE_STACK_DUMPING"] { env.removeValue(forKey: key) }
+    for key in ["ELECTRON_RUN_AS_NODE","NODE_OPTIONS","NODE_PATH","ELECTRON_ENABLE_LOGGING","ELECTRON_LOG_FILE","ELECTRON_ENABLE_STACK_DUMPING","CHROME_LOG_FILE"] { env.removeValue(forKey: key) }
     env["POCKET_WORKSPACE"] = root.path
     for key in ["TMPDIR","TMP","TEMP"] { env[key] = root.appendingPathComponent("temp").path }
+    for key in ["XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_STATE_HOME"] { env[key] = root.appendingPathComponent("runtime/profile").path }
+    env["XDG_CACHE_HOME"] = root.appendingPathComponent("cache/chromium").path
+    env["CUDA_CACHE_PATH"] = root.appendingPathComponent("cache/chromium").path
     process.environment = env
     process.arguments = ["--user-data-dir=" + root.appendingPathComponent("runtime/profile").path, "--disk-cache-dir=" + root.appendingPathComponent("cache/chromium").path, "--disable-background-networking", "--disable-http-cache", "--disable-component-update"]
     try process.run()

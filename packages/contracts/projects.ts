@@ -1,0 +1,31 @@
+import type {ApprovedTemplate,FormReview,FormReviewInput,TemplateKind} from './form-review.ts';
+import type {DocumentSource} from './documents.ts';
+export const ASSISTANTS = ['General assistant','Administrative assistant','Document analyst','Data analyst','Procedure assistant','Conciliation assistant','Writing assistant','Custom assistant'] as const;
+export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; workflowId?:string }
+export interface ProjectFile { id:string; name:string; relativePath:string; bytes:number; importedAt:string }
+export interface Conversation { id:string; title:string; projectId:string|null; assistant:string; modelId:string|null; messages:ChatMessage[]; attachmentIds:string[]; createdAt:string; modifiedAt:string }
+export interface Project { id:string; name:string; folder:string; documents:ProjectFile[]; generatedDocuments:ProjectFile[]; approvedTemplates?:ApprovedTemplate[]; conversations:Conversation[]; assistant:string; modelId:string|null; instructions:string; createdAt:string; modifiedAt:string }
+export interface AssistantDraft { id:string; name:string; instructions:string; modelId:string|null; tools:string[]; knowledgeProjectIds:string[] }
+export interface ChatSnapshot { projects:Project[]; conversations:Conversation[]; assistants:AssistantDraft[] }
+export interface ProjectsAPI {
+  list():Promise<ChatSnapshot>;
+  createProject(name:string,conversationId:string|null):Promise<ChatSnapshot>;
+  createConversation(projectId:string|null):Promise<ChatSnapshot>;
+  openFolder():Promise<string|null>;
+  importFiles(projectId:string,conversationId:string):Promise<ChatSnapshot>;
+  dropFiles(projectId:string,conversationId:string,files:File[]):Promise<ChatSnapshot>;
+  removeAttachment(conversationId:string,fileId:string):Promise<ChatSnapshot>;
+  attachExisting(conversationId:string,fileId:string):Promise<ChatSnapshot>;
+  select(conversationId:string,assistant:string,modelId:string|null):Promise<ChatSnapshot>;
+  addMessage(conversationId:string,text:string):Promise<ChatSnapshot>;
+  retry(conversationId:string):Promise<ChatSnapshot>;
+  regenerate(conversationId:string):Promise<ChatSnapshot>;
+  assistantDraft(input:Omit<AssistantDraft,'id'>):Promise<ChatSnapshot>;
+  projectInstructions(projectId:string,instructions:string):Promise<ChatSnapshot>;
+  approveTemplate(projectId:string,fileId:string,kind:TemplateKind):Promise<ChatSnapshot>;
+  analyseForm(conversationId:string,input:FormReviewInput):Promise<ChatSnapshot>;
+  saveFormReview(conversationId:string,reviewId:string,text:string):Promise<ChatSnapshot>;
+  inspectDocuments(conversationId:string):Promise<ChatSnapshot>;
+  saveWordDraft(conversationId:string,messageId:string):Promise<ChatSnapshot>;
+  previewGenerated(projectId:string,fileId:string):Promise<string>;
+}

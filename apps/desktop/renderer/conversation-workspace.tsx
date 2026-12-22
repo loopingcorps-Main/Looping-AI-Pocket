@@ -1,0 +1,268 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {translate} from '../../../packages/contracts/localization';
+import type {ChatSnapshot} from '../../../packages/contracts/projects';
+import type {Language} from '../../../packages/contracts/deployment';
+import type {Status} from '../../../packages/contracts/pocket';
+import type {InferenceStatus} from '../../../packages/contracts/inference';
+import type {ModelHubStatus} from '../../../packages/contracts/model-hub';
+import type {FormReviewInput} from '../../../packages/contracts/form-review';
+import {ApprovedTemplatesPanel,FormAnalyserDialog,FormReviewCard} from './form-analyser';
+import {SoftwareUpdates} from './software-updates';
+import {SafeMarkdown} from './safe-markdown';
+import {DocumentSources} from './document-sources';
+import {WorkflowPanel} from './workflow-panel';
+
+type Category='General'|'AI Models'|'Approved templates'|'Privacy and Security'|'Advanced hardware settings'|'Software Updates';
+type Dialog='project'|'form'|'preview'|null;
+interface SettingsContent { General:React.ReactNode; 'AI Models':React.ReactNode; 'Privacy and Security':React.ReactNode; Advanced:React.ReactNode }
+const empty:ChatSnapshot={projects:[],conversations:[],assistants:[]};
+const allChats=(snapshot:ChatSnapshot)=>[...snapshot.conversations,...snapshot.projects.flatMap(p=>p.conversations)].sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));
+
+export function ConversationWorkspace({status,language,settings,save,eject,closing,appError}:{status:Status;language:Language;settings:SettingsContent;save:()=>void;eject:()=>void;closing:boolean;appError?:string}){
+  const t=(text:string)=>translate(language,text);
+  const locked=status.deploymentProfile==='institutional';
+  const [data,setData]=useState<ChatSnapshot>(empty);
+  const [active,setActive]=useState<string|null>(null);
+  const [engine,setEngine]=useState<InferenceStatus|null>(null);
+  const [modelHub,setModelHub]=useState<ModelHubStatus|null>(null);
+  const [prompt,setPrompt]=useState('');
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [working,setWorking]=useState(false);
+  const [sending,setSending]=useState(false);
+  const [engineLoading,setEngineLoading]=useState(false);
+  const [initialDiscovery,setInitialDiscovery]=useState(false);
+  const autoLoadAttempted=useRef(false);
+  const [submitted,setSubmitted]=useState('');
+  const [collapsed,setCollapsed]=useState(false);
+  const [filesOpen,setFilesOpen]=useState(false);
+  const [workflowOpen,setWorkflowOpen]=useState(false);
+  const [menu,setMenu]=useState(false);
+  const [dialog,setDialog]=useState<Dialog>(null);
+  const [projectName,setProjectName]=useState('');
+  const [category,setCategory]=useState<Category|null>(null);
+  const [dragging,setDragging]=useState(false);
+  const [pendingFiles,setPendingFiles]=useState<File[]>([]);
+  const [importAfterProject,setImportAfterProject]=useState(false);
+  const [formAfterProject,setFormAfterProject]=useState(false);
+  const [preview,setPreview]=useState({name:'',text:''});
+  const end=useRef<HTMLDivElement>(null);
+  const messagesRef=useRef<HTMLDivElement>(null);
+  const chat=allChats(data).find(c=>c.id===active);
+  const project=data.projects.find(p=>p.id===chat?.projectId);
+  const api=window.pocket.projects;
+
+  useEffect(()=>{
+    if(locked)return;
+    let live=true;
+    api.list().then(snapshot=>{if(live){setData(snapshot);setActive(allChats(snapshot)[0]?.id??null);}}).catch(e=>{if(live)setError(String(e));});
+    void Promise.allSettled([
+      window.pocket.inference.scan().then(value=>{if(live)setEngine(value);}),
+      window.pocket.modelHub.refresh(false).then(value=>{if(live)setModelHub(value);})
+    ]).then(()=>{if(live)setInitialDiscovery(true);});
+    const timer=setInterval(()=>{window.pocket.inference.status().then(value=>{if(live)setEngine(value);}).catch(()=>{});window.pocket.modelHub.status().then(value=>{if(live)setModelHub(value);}).catch(()=>{});},500);
+    return()=>{live=false;clearInterval(timer);};
+  },[locked]);
+  useEffect(()=>{
+    if(chat?.messages.at(-1)?.role==='tool'&&!sending){
+      const cards=messagesRef.current?.querySelectorAll('.form-review-card');
+      if(cards?.length)cards.item(cards.length-1).scrollIntoView({block:'start'});
+    }else end.current?.scrollIntoView({block:'end'});
+  },[active,chat?.messages.length,engine?.response,sending]);
+  async function run(operation:()=>Promise<ChatSnapshot>,choose?:(snapshot:ChatSnapshot)=>string|null){
+    if(locked||working)return;
+    setWorking(true);setError('');setNotice('');
+    try{const next=await operation();setData(next);if(choose)setActive(choose(next));return next;}
+    catch(e){setError(String(e));}
+    finally{setWorking(false);}
+  }
+  async function newChat(projectId:string|null=null){
+    if(working||sending)return;
+    await run(()=>api.createConversation(projectId),next=>allChats(next).find(c=>!allChats(data).some(old=>old.id===c.id))?.id??null);
+    setCategory(null);setPrompt('');
+  }
+  function selectChat(id:string){
+    if(sending||working)return;
+    setActive(id);setCategory(null);setPrompt('');setError('');setNotice('');setWorkflowOpen(false);
+  }
+  function openCreate(){
+    if(working||sending||locked)return;
+    setProjectName('');setDialog('project');setMenu(false);setError('');
+  }
+  function closeDialog(){
+    setDialog(null);setPendingFiles([]);setImportAfterProject(false);setFormAfterProject(false);setError('');
+  }
+  async function createProject(e:React.FormEvent){
+    e.preventDefault();if(working)return;
+    setWorking(true);setError('');
+    try{
+      let next=await api.createProject(projectName,active);
+      const created=next.projects.find(p=>!data.projects.some(old=>old.id===p.id))!;
+      const conversation=created.conversations[0];
+      setData(next);setActive(conversation.id);setDialog(formAfterProject?'form':null);setCategory(null);setFilesOpen(true);
+      if(pendingFiles.length){next=await api.dropFiles(created.id,conversation.id,pendingFiles);setData(next);}
+      else if(importAfterProject){next=await api.importFiles(created.id,conversation.id);setData(next);}
+    }catch(e){setError(String(e));}
+    finally{setPendingFiles([]);setImportAfterProject(false);setFormAfterProject(false);setWorking(false);}
+  }
+  async function openFolder(){
+    if(locked||working||sending)return;
+    setWorking(true);setMenu(false);setError('');
+    try{
+      const id=await api.openFolder();
+      if(id){const next=await api.list();setData(next);setActive(next.projects.find(p=>p.id===id)?.conversations[0]?.id??null);setCategory(null);setFilesOpen(true);}
+    }catch(e){setError(String(e));}finally{setWorking(false);}
+  }
+  function addFiles(){
+    setMenu(false);
+    if(project&&chat){void run(()=>api.importFiles(project.id,chat.id));setFilesOpen(true);}
+    else{setImportAfterProject(true);openCreate();}
+  }
+  function openForm(){
+    setMenu(false);setError('');
+    if(project&&chat){setDialog('form');setCategory(null);}
+    else{setFormAfterProject(true);openCreate();}
+  }
+  async function analyseForm(input:FormReviewInput){
+    if(!chat||!project)return;
+    const next=await run(()=>api.analyseForm(chat.id,input));
+    if(next){setDialog(null);setFilesOpen(true);}
+  }
+  async function saveReview(reviewId:string,text:string){
+    if(!chat)return;
+    const next=await run(()=>api.saveFormReview(chat.id,reviewId,text));
+    if(next){setFilesOpen(true);setNotice(t('Editable review saved in Generated.'));}
+  }
+  async function inspectDocuments(){
+    if(!chat)return;
+    const next=await run(()=>api.inspectDocuments(chat.id));
+    if(next)setFilesOpen(true);
+  }
+  async function saveWordDraft(messageId:string){
+    if(!chat)return;
+    const next=await run(()=>api.saveWordDraft(chat.id,messageId));
+    if(next){setFilesOpen(true);setNotice(t('Word draft saved in Generated.'));}
+  }
+  async function openPreview(fileId:string,name:string){
+    if(!project||working)return;
+    setWorking(true);setError('');
+    try{setPreview({name,text:await api.previewGenerated(project.id,fileId)});setDialog('preview');}
+    catch(e){setError(String(e));}finally{setWorking(false);}
+  }
+  function onDrop(e:React.DragEvent){
+    e.preventDefault();setDragging(false);
+    if(locked||working||sending||category!==null||dialog!==null||!e.dataTransfer.files.length)return;
+    const selected=Array.from(e.dataTransfer.files);
+    if(project&&chat){void run(()=>api.dropFiles(project.id,chat.id,selected));setFilesOpen(true);}
+    else{setPendingFiles(selected);openCreate();}
+  }
+  async function submit(e:React.FormEvent){
+    e.preventDefault();if(!prompt.trim()||locked||working||sending)return;
+    setSending(true);setError('');setNotice('');const text=prompt;setSubmitted(text);
+    try{
+      let selected=chat;
+      if(!selected){
+        const next=await api.createConversation(null);
+        selected=allChats(next).find(c=>!allChats(data).some(old=>old.id===c.id));
+        setData(next);setActive(selected?.id??null);
+      }
+      if(!selected)throw new Error('Unable to create conversation');
+      const canGenerate=engine?.state==='ready'&&engine.activeModel!==null&&(!modelHub?.selected||engine.activeModel.id===modelHub.selected);
+      setPrompt('');
+      const next=await api.addMessage(selected.id,text);setData(next);
+      if(allChats(next).find(item=>item.id===selected!.id)?.messages.at(-1)?.role!=='assistant')setNotice(t(canGenerate?'No completed AI response was received.':'Request saved. AI execution is unavailable for this selection.'));
+    }catch(e){setError(String(e));setPrompt(text);}finally{setSending(false);}
+  }
+  async function retry(mode:'retry'|'regenerate'){
+    if(!chat||locked||working||sending)return;
+    setSending(true);setSubmitted('');setNotice('');setError('');
+    try{const next=await (mode==='retry'?api.retry(chat.id):api.regenerate(chat.id));setData(next);const updated=allChats(next).find(item=>item.id===chat.id);if(updated?.messages.length===chat.messages.length)setNotice(t('No completed AI response was received.'));}
+    catch(cause){setError(String(cause));}finally{setSending(false);}
+  }
+  async function loadSelected(){
+    if(!modelHub?.selected||engineLoading||sending)return;
+    autoLoadAttempted.current=true;
+    setEngineLoading(true);setError('');
+    try{setEngine(await window.pocket.inference.load(modelHub.selected,status.recommendation.preferredBackend,'automatic'));}catch(cause){setError(String(cause));}finally{setEngineLoading(false);}
+  }
+  useEffect(()=>{
+    // One automatic attempt per mounted workspace; failures remain visible and retry
+    // requires a user action. A model is never downloaded or installed automatically.
+    if(!initialDiscovery||locked||closing||autoLoadAttempted.current||working||sending||engineLoading||!modelHub?.selected||!modelHub.installed.some(item=>item.model?.relativePath===modelHub.selected&&!item.blocked&&item.files.length===1)||engine?.state!=='stopped'||engine.recommendedEngine!=='ollama')return;
+    autoLoadAttempted.current=true;void loadSelected();
+  },[initialDiscovery,locked,closing,working,sending,engineLoading,modelHub?.selected,engine?.state,engine?.recommendedEngine]);
+  async function copyResponse(value:string){try{await navigator.clipboard.writeText(value);setNotice(t('Response copied.'));}catch(cause){setError(String(cause));}}
+  const fileItems=project?.documents??[];
+  const selectedFiles=fileItems.filter(file=>chat?.attachmentIds.includes(file.id));
+  const chats=allChats(data);
+  const categoryNames:Category[]=['General','AI Models','Approved templates','Privacy and Security','Advanced hardware settings','Software Updates'];
+  const activity=engine?.state==='generating'&&(sending||(workflowOpen&&working))&&engine.conversationId===chat?.id;
+  const replaced=new Set(chat?.messages.flatMap(message=>message.replaces?[message.replaces]:[])??[]);
+  const visibleMessages=chat?.messages.filter(message=>!replaced.has(message.id))??[];
+  const lastTurn=visibleMessages.filter(message=>message.role!=='tool').at(-1);
+  const canRespond=engine?.state==='ready'&&(!modelHub?.selected||modelHub.selected===engine.activeModel?.id);
+  const assistantStatus=engine?.state==='ready'?'Assistant ready':engine?.state==='error'?'Assistant unavailable':'AI awaiting validation';
+
+  return <div className={'chat-shell'+(collapsed?' sidebar-collapsed':'')}>
+    <aside className="chat-sidebar">
+      <div className="chat-brand"><div className="logo">∞</div>{!collapsed&&<div><b>Looping AI</b><small>POCKET</small></div>}<button className="icon-button collapse" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'›':'‹'}</button></div>
+      <div className="chat-sidebar-actions">
+        <button className="new-chat" aria-label={t('New conversation')} disabled={locked||working||sending} onClick={()=>void newChat()}><span>＋</span>{!collapsed&&t('New conversation')}</button>
+        <button className="side-action" aria-label={t('New project folder')} disabled={locked||working||sending} onClick={openCreate}><span>▱</span>{!collapsed&&t('New project folder')}</button>
+      </div>
+      {!collapsed&&<div className="history-scroll"><h3>{t('Existing projects')}</h3>{data.projects.length?data.projects.map(p=><button key={p.id} className={'history-item'+(project?.id===p.id?' selected':'')} disabled={sending||working} onClick={()=>selectChat(p.conversations[0].id)}><span>▱</span><span>{p.name}</span></button>):<p className="empty-history">{t('No projects yet')}</p>}
+      <h3>{t('Conversation history')}</h3>{chats.length?chats.map(c=><button key={c.id} className={'history-item'+(active===c.id?' selected':'')} disabled={sending||working} onClick={()=>selectChat(c.id)}><span>◌</span><span>{c.title==='New chat'||c.title==='Form Analyser'?t(c.title):c.title}</span></button>):<p className="empty-history">{t('No conversations yet')}</p>}</div>}
+      <div className="sidebar-footer"><button className="side-action" aria-label={t('Settings')} disabled={sending||working} onClick={()=>setCategory('General')}><span>⚙</span>{!collapsed&&t('Settings')}</button>{category&&<button className="side-action" aria-label={t('AI Chat')} onClick={()=>setCategory(null)}><span>←</span>{!collapsed&&t('AI Chat')}</button>}<button className="side-action" aria-label={t('Close and prepare to eject')} disabled={closing} onClick={eject}><span>⏏</span>{!collapsed&&t('Close and prepare to eject')}</button>{!collapsed&&<small>{t(locked?'Institutional Edition':'Personal Edition')} · {status.version}{status.runtimeMode==='browser-test'?' · '+(language==='fr'?'Test navigateur':'Browser test'):''}</small>}</div>
+    </aside>
+    <div className="chat-main" onDragOver={e=>{e.preventDefault();if(!locked&&!category&&!dialog)setDragging(true);}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDragging(false);}} onDrop={onDrop}>
+      <div className="chat-top"><div><b>{category?t('Settings'):project?.name??t('New conversation')}</b><small>{category?t(category):project?.folder??'Looping AI'}</small></div><div className="chat-top-status"><span className="offline-dot"/><span>{t(modelHub?.online?'Model access authorized':'Offline')}</span><span className="status-pill">{t(assistantStatus)}</span>{!category&&<button aria-label={t('Project files')} className="icon-button" onClick={()=>setFilesOpen(!filesOpen)}>▤</button>}</div></div>
+      {(error||appError)&&<div className="chat-alert" role="alert">{error||appError}</div>}
+      {closing&&<div className="chat-alert" role="status">{t('Closing application. Wait until all Pocket processes exit before using the OS eject control.')}</div>}
+      {locked&&<div className="chat-alert">{t('Institutional configuration preview. Individual authentication and approved deployment are required before operational use.')}</div>}
+      {category?<div className="settings-surface"><div className="settings-tabs">{categoryNames.map(name=><button key={name} className={category===name?'selected':''} onClick={()=>setCategory(name)}>{t(name)}</button>)}</div><div className="settings-content"><h1>{t(category)}</h1>
+        {category==='Software Updates'?<SoftwareUpdates language={language} institutional={locked}/>:category==='Approved templates'?<ApprovedTemplatesPanel projects={data.projects} language={language} locked={locked} working={working} onImport={p=>void run(()=>api.importFiles(p.id,p.conversations[0].id))} onApprove={(id,file,kind)=>void run(()=>api.approveTemplate(id,file,kind))}/>:settings[category==='Advanced hardware settings'?'Advanced':category]}
+        {(category==='General'||category==='Advanced hardware settings'||category==='Privacy and Security')&&<button className="primary" onClick={save}>{t('Save preferences')}</button>}
+      </div></div>:
+      <div className="chat-body"><div className="conversation-column">
+        <div className="messages" ref={messagesRef}>
+          {!chat?.messages.length&&!sending&&!activity?<div className="chat-welcome"><div className="welcome-mark">∞</div><h1>{t('What would you like to work on?')}</h1><p>{t('Create a project, add documents and ask Looping AI a question.')}</p><div className="starter-actions"><button disabled={locked||working} onClick={openCreate}><span>▱</span><b>{t('Create a project')}</b><small>{t('Organise documents in a portable folder')}</small></button><button disabled={locked||working} onClick={addFiles}><span>＋</span><b>{t('Add documents')}</b><small>{t('PDF, Word, Excel and structured text')}</small></button></div><small className="capability-note">{t('Attach documents and inspect their text or ask the local model a question.')}</small></div>:
+          <div className="message-list">{visibleMessages.map(m=>m.role==='tool'&&m.formReview?<FormReviewCard key={m.id} review={m.formReview} language={language} working={working} onSave={text=>void saveReview(m.id,text)}/>:<article key={m.id} className={'message '+m.role}><div className="message-label">{m.role==='user'?t('You'):'Looping AI'}{m.workflowId&&<small> · {t('Workflow result')}</small>}</div>{m.role==='assistant'?<><SafeMarkdown text={m.text}/><div className="response-actions"><button type="button" className="secondary" onClick={()=>void copyResponse(m.text)}>{t('Copy response')}</button>{project&&m.engine&&!m.workflowId&&<button type="button" className="secondary" disabled={sending||working} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word draft')}</button>}{m.id===lastTurn?.id&&!m.workflowId&&<button type="button" className="secondary" disabled={!canRespond||sending||working} onClick={()=>void retry('regenerate')}>{t('Regenerate response')}</button>}</div></>:<div>{t(m.text)}{m.role==='tool'&&!!m.sources?.length&&project&&!m.workflowId&&<button type="button" className="secondary" disabled={working||sending} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word source report')}</button>}</div>}<DocumentSources message={m} language={language}/></article>)}
+            {sending&&submitted&&!chat?.messages.some(message=>message.text===submitted&&message.role==='user')&&<article className="message user"><div className="message-label">{t('You')}</div>{submitted}</article>}
+            {activity&&engine?.response&&<article className="message assistant"><div className="message-label">Looping AI</div><SafeMarkdown text={engine.response}/></article>}
+            {activity&&<p className="activity">{t('streaming')}</p>}
+            {(notice||(!sending&&lastTurn?.role==='user'&&!lastTurn.workflowId))&&<p className="notice" role="status">{notice||t('Request saved. Awaiting a verified AI response.')}</p>}{!sending&&lastTurn?.role==='user'&&!lastTurn.workflowId&&<button className="secondary" disabled={!canRespond||working} onClick={()=>void retry('retry')}>{t('Retry request')}</button>}<div ref={end}/>
+          </div>}
+        </div>
+        {workflowOpen&&chat&&project&&<WorkflowPanel key={chat.id} conversationId={chat.id} language={language} disabled={locked||working||sending||engineLoading} modelReady={canRespond} initialInstruction={prompt} onBusy={setWorking} onError={setError} onRefresh={async()=>setData(await api.list())}/>}
+        <div className="composer-wrap">{dragging&&<div className="drop-indicator">{t('Drop files to copy into your project')}</div>}
+          {!locked&&<div className="chat-model-select">{modelHub?.installed.length?<><label htmlFor="chat-model">{t('Local AI model')}</label><select id="chat-model" disabled={working||sending||engineLoading} value={modelHub.installed.find(item=>item.model?.relativePath===modelHub.selected)?.id??''} onChange={async event=>{if(!event.target.value)return;setWorking(true);try{setModelHub(await window.pocket.modelHub.select(event.target.value));}catch(cause){setError(String(cause));}finally{setWorking(false);}}}><option value="">{t('Select a model')}</option>{modelHub.installed.map(item=><option key={item.id} value={item.id} disabled={!item.model||item.files.length>1||(/^[a-f0-9]{32}$/.test(item.id)&&!!item.blocked)}>{item.name}</option>)}</select>{!canRespond&&<small>{t(engine?.recommendedEngine?'Load a local model to start chatting.':'No permitted local inference engine is available.')}</small>}
+          {modelHub.selected&&!canRespond&&engine?.state!=='ready'&&engine?.recommendedEngine&&<button type="button" className="secondary" disabled={engineLoading||sending||working} onClick={()=>void loadSelected()}>{t(engineLoading?'Loading local model…':'Load selected model')}</button>}
+          {engine?.state==='ready'&&!canRespond&&<button type="button" className="secondary" disabled={sending||working} onClick={async()=>{try{setEngine(await window.pocket.inference.unload());}catch(cause){setError(String(cause));}}}>{t('Unload model')}</button>}
+          {engine?.error&&<small role="status">{engine.error}</small>}</>:<small>{t('No compatible model installed. Import or download a model to begin.')}</small>}<button type="button" className="secondary" onClick={()=>setCategory('AI Models')}>{t('Manage models')}</button></div>}
+          <form className="composer" onSubmit={submit}>
+            {project&&<div className="attachment-row"><span className="attachment-pill">▱ {project.name}</span>{selectedFiles.map(file=><span key={file.id} className="attachment-pill">{file.name}<button type="button" disabled={working||sending} aria-label={t('Remove attachment')+' '+file.name} onClick={()=>void run(()=>api.removeAttachment(chat!.id,file.id))}>×</button></span>)}</div>}
+            <textarea aria-label={t('Message Looping AI')} placeholder={t('Message Looping AI')} value={prompt} onChange={e=>setPrompt(e.target.value)} disabled={locked||sending} maxLength={4000} rows={3}/>
+            <div className="composer-tools"><div className="attach-control"><button type="button" className="attach-button" aria-label={t('Add attachments')} disabled={locked||working||sending} aria-expanded={menu} onClick={()=>setMenu(!menu)}>＋</button>
+              {menu&&<div className="attachment-menu"><button type="button" onClick={addFiles}>{t('Add files')}</button><button type="button" onClick={()=>void openFolder()}>{t('Open existing folder')}</button><button type="button" onClick={openCreate}>{t('Create new project folder')}</button><button type="button" onClick={openForm}>{t('Form Analyser')}</button>{project&&<button type="button" onClick={()=>{setMenu(false);void inspectDocuments();}}>{t('Inspect attached documents')}</button>}</div>}</div>
+              <button type="button" className="folder-button" disabled={locked||working||sending} aria-label={t('Open existing folder')} onClick={()=>void openFolder()}>▱ {t('Open folder')}</button>{project&&<button type="button" className="folder-button" disabled={locked||working||sending} aria-expanded={workflowOpen} onClick={()=>setWorkflowOpen(!workflowOpen)}>{t('Local workflows')}</button>}<div className="composer-spacer"/>
+              {activity&&sending?<button type="button" className="send" aria-label={t('Stop generation')} onClick={()=>void window.pocket.inference.cancel()}>■</button>:<button type="submit" className="send" aria-label={t('Send request')} disabled={!prompt.trim()||locked||working||sending||engineLoading}>↑</button>}
+            </div>
+          </form><div className="composer-note">{t('Local storage · Fictional data only until security validation')}</div>
+        </div>
+      </div>
+      {filesOpen&&<section className="project-panel"><div className="project-panel-head"><h2>{t('Project files')}</h2><button className="icon-button" onClick={()=>setFilesOpen(false)} aria-label={t('Close files')}>×</button></div>
+        {project?<><small>{project.folder}</small><button className="secondary" disabled={working||sending} onClick={addFiles}>{t('Add files')}</button><button className="secondary" disabled={working||sending||!selectedFiles.some(file=>/\.(pdf|docx|xlsx)$/i.test(file.name))} onClick={()=>void inspectDocuments()}>{t(working?'Working…':'Inspect attached documents')}</button><small>{t('PDF text, Word paragraphs and Excel cell values are analysed locally.')}</small>
+          <h3>{t('Documents')}</h3>{fileItems.length?fileItems.map(file=><div className="file-card" key={file.id}><b>{file.name}</b><small>{file.bytes<1024?file.bytes+' B':(file.bytes/1024).toLocaleString(language,{maximumFractionDigits:1})+' KiB'} · {t(/\.(pdf|docx|xlsx)$/i.test(file.name)?'Text analysis supported':'Stored only')}</small><small>{new Date(file.importedAt).toLocaleDateString(language)}</small>{chat&&!chat.attachmentIds.includes(file.id)&&<button className="secondary" disabled={working||sending} onClick={()=>void run(()=>api.attachExisting(chat.id,file.id))}>{t('Attach to conversation')}</button>}</div>):<p>{t('No files yet')}</p>}
+          <h3>{t('Generated files')}</h3>{(project.generatedDocuments??[]).length?(project.generatedDocuments??[]).map(file=><button key={file.id} className="file-card generated-file" onClick={()=>void openPreview(file.id,file.name)}><b>{file.name}</b><small>{t('Preview editable draft')}</small></button>):<p>{t('No generated files yet')}</p>}
+          <button className="secondary" disabled={working||sending} onClick={()=>void newChat(project.id)}>{t('New chat in project')}</button>
+        </>:<><p>{t('Create or open a managed project to organise files.')}</p><button className="primary" disabled={locked} onClick={openCreate}>{t('Create a project')}</button></>}
+      </section>}
+      </div>}
+    </div>
+    {dialog&&<div className="modal-shade" role="presentation"><section className="chat-modal" role="dialog" aria-modal="true" aria-label={t(dialog==='project'?'Create new project folder':dialog==='form'?'Form Analyser':'Preview editable draft')}><button className="icon-button modal-close" aria-label={t('Cancel')} disabled={working} onClick={closeDialog}>×</button>
+      {dialog==='project'?<form onSubmit={createProject}><h2>{t('Create new project folder')}</h2><p>{t('Your project is saved on the portable workspace. Existing files are never overwritten.')}</p><label>{t('Project name')}<input autoFocus value={projectName} maxLength={80} onChange={e=>setProjectName(e.target.value)} required/></label><div className="modal-actions"><button type="button" className="secondary" disabled={working} onClick={closeDialog}>{t('Cancel')}</button><button className="primary" type="submit" disabled={working||!projectName.trim()}>{t('Create project')}</button></div></form>:
+      dialog==='form'&&project?<FormAnalyserDialog project={project} language={language} working={working} onImport={addFiles} onApprove={(id,kind)=>void run(()=>api.approveTemplate(project.id,id,kind))} onAnalyse={input=>void analyseForm(input)}/>:dialog==='preview'?<><h2>{preview.name}</h2><pre className="generated-preview">{preview.text}</pre></>:null}
+      {error&&<div className="chat-alert" role="alert">{error}</div>}
+    </section></div>}
+  </div>;
+}

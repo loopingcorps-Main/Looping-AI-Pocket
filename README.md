@@ -1,48 +1,39 @@
 # Looping AI Pocket
 
-A portable, local-first desktop workspace foundation designed for users who want to keep their files and application data on their own device.
+**Version 0.1.5 — Personal Edition development source.** A local-first portable AI workspace with one conversational assistant, projects, local GGUF model management, PDF text extraction, Word and Excel analysis, source citations, document generation and approved local workflows.
 
-**Version 0.1.0 — unsigned developer preview.** The current release implements workspace setup, configuration, English/French interface, navigation, and a policy foundation. Model inference, document intelligence, encrypted data storage and multi-agent execution are development goals and remain inactive.
+## Status
 
-## Supported build targets
-
-- Personal edition: Windows x64 as the initial test target; macOS Apple Silicon and Intel packaging recipes are provided for future native validation.
-- Institutional mode: configuration and policy contracts only. Operational deployment requires authentication, protected storage, native security verification and appropriate authorization.
-
-Windows development validation has exercised the actual UI, setup, preferences, single-instance behavior, local relocation and controlled shutdown. The unsigned production launcher remains blocked on a Windows 11 Smart App Control test host. A signing candidate exists, but no trusted publisher signature is supplied. Full USB portability, Mac execution, isolated filesystem and network behavior remain pending. Keep system security protections enabled.
+- Windows x64 browser mode has run genuine local inference from physical exFAT USB storage with the official pinned portable Ollama runtime. The low-memory CPU profile automatically loads the selected model and checks integrity before inference.
+- Source citations are reviewed against current retrieved excerpts. Verify consequential answers against their original documents.
+- Mac browser launch preparation includes Apple Silicon and Intel candidates. Native Mac execution and Metal acceleration remain unverified. See [Mac testing](docs/START_HERE_MAC.md).
+- Native Windows Electron execution remains blocked on the test host. Production distribution is deferred. Keep operating-system security enabled.
+- Online model and update features require explicit approval. The encrypted vault and institutional security acceptance remain outstanding. Use public or fictional data for testing.
 
 ## Build from source
 
-Developer tools: Node.js 24.24.0 or compatible supported Node 22.12+, pnpm 11.25.0, native build environment. Users of a future packaged release will not need these development tools.
+Developer tools: compatible Node.js 24 and pnpm. This source snapshot contains no runtime archives, user data, model weights or private keys.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts --store-dir .pnpm-store
 node node_modules/electron/install.js
-node node_modules/typescript/bin/tsc --noEmit
-node --experimental-strip-types --test tests/workspace.test.mjs tests/phase01a.test.mjs tests/institutional.test.mjs tests/signing-candidate.test.mjs
-node scripts/build.mjs
+pnpm exec tsc --noEmit
+pnpm test
+pnpm run build
 ```
 
-Windows x64 (with the Windows .NET Framework compiler available):
+The browser mode is in `apps/browser-test`, shared business logic in `packages/domain`, and launchers in `scripts`. It requires an initialized Personal workspace, verified portable runtimes, a compatible model, authenticated application slots and an existing Edge or Chrome browser. See the Mac guide for an already prepared USB. Source builds are distinct from native package acceptance.
 
-```powershell
-node scripts/package.mjs win32 x64
-node scripts/prepare-signing.mjs
+For the browser application bundles, after `pnpm run build`:
+
+```sh
+pnpm exec esbuild apps/browser-test/full-server.ts --bundle --platform=node --format=cjs --outfile=dist/browser-full/server.cjs
+pnpm exec esbuild apps/browser-test/full-bridge.ts --bundle --platform=browser --format=iife --outfile=dist/browser-full/bridge.js
+pnpm exec esbuild apps/browser-test/bootstrap.ts --bundle --platform=node --format=cjs --outfile=dist/browser-full/bootstrap.cjs
 ```
 
-The second command produces a fresh local integrity-hardened signing candidate. The commands do not sign or submit binaries. Read [build and test instructions](docs/BUILD.md) and [unsigned test-package checklist](docs/OWNER_ACCEPTANCE_CHECKLIST.md).
-
-## Privacy and security
-
-The application is designed to default to offline operation, with no remote AI or telemetry. The preview stores nonsecret setup preferences and optional technical diagnostics within the selected workspace. Device and OS artifacts and full native filesystem/network isolation remain under validation. [Privacy policy](PRIVACY.md) · [Security reporting](SECURITY.md)
-
-## Code signing policy
-
-The project is preparing an application for free open-source signing. It is not enrolled with a signing provider. The planned build uses a pinned hosted workflow, explicitly scoped signing artifacts, independent review and manual release approval. Upstream binaries must have the required authorization and trust. Read [Code signing policy](CODE_SIGNING_POLICY.md) for scope and status.
+Copy `apps/browser-test/full.html` as `dist/browser-full/index.html`, and the generated `dist/app/renderer.js`, `document-worker.cjs` and `pdf-assets.zip` into the same browser directory. Copy `apps/desktop/renderer/style.css` as `renderer.css`. Local authenticated packages require the owner-enrolled update trust key. The repository does not contain the owner's private key or distributions.
 
 ## Licence
 
-Source and project-authored documentation are offered under [Apache License 2.0](LICENSE). Open-source contributors may use and distribute the code under its terms, including for commercial use. Third-party components retain their respective licences. See [NOTICE](NOTICE) and [Third-party notices](THIRD_PARTY_NOTICES.md).
-
-This source-only preview contains no user documents, real operational records, models, secret credentials or signing keys.
-
+Project-authored source is under [Apache License 2.0](LICENSE). Dependency licences remain independent. See [NOTICE](NOTICE), [third-party notices](THIRD_PARTY_NOTICES.md), [privacy policy](PRIVACY.md) and [security policy](SECURITY.md).

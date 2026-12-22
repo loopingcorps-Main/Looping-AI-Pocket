@@ -1,10 +1,9 @@
 # Security policy
 
-Version 0.1.0 is a developer preview. It has no implemented AI inference, parser, encrypted vault or protected activity journal, and is not suitable for confidential operational data.
+Version 0.1.5 is a Personal development source preview with genuine local AI and bounded document processing tested on Windows. Review model answers and source excerpts. Protected storage, complete host privacy validation and institutional acceptance remain outstanding.
 
-Keep host security controls enabled. If Windows blocks the unsigned native launcher, stop and wait for an authorized trusted build. Do not install test certificates, disable Smart App Control, remove quarantine or change trust policies to run this project.
+Keep host security controls enabled. Use the Personal browser launcher with a verified prepared workspace. If the OS denies execution, stop and record the error. Native standalone Windows and Mac acceptance remain outstanding.
 
-Report vulnerabilities privately through the maintainer's approved security contact or GitHub private vulnerability reporting after the public project is configured. Do not publish credentials, exploit details, user data, or institutional materials in issues. Acknowledge/reporting contact and security triage responsibility must be configured by the owner before publication.
+Local updates require explicitly approved, authenticated, compatible packages. The public verification key does not authorize distribution; no private update key is supplied.
 
-Release builds must use pinned dependencies, validated input hashes, archived application integrity and explicit trusted signature verification. A source or developer build is distinct from signed native package acceptance.
-
+Report vulnerabilities privately through the maintainer's approved security contact or GitHub private vulnerability reporting where available. Exclude credentials, private documents and institutional data from issues.

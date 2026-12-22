@@ -1,0 +1,82 @@
+import type {PocketAPI} from './pocket.ts';
+
+export function createPocketAPI(invoke:(channel:string,...args:any[])=>Promise<any>,filePath:(file:File)=>string):PocketAPI {
+return {
+  status: () => invoke('pocket:status'),
+  initialize: preferences => invoke('pocket:initialize', preferences),
+  preferences: preferences => invoke('pocket:preferences', preferences),
+  prepareEject: () => invoke('pocket:eject'),
+  modelHub: {
+    status: () => invoke('pocket:models-status'),
+    refresh: (verifyContent=true) => invoke('pocket:models-refresh',verifyContent),
+    authorizeOnline: () => invoke('pocket:models-authorize'),
+    revokeOnline: () => invoke('pocket:models-revoke'),
+    search: query => invoke('pocket:models-search',query),
+    inspect: repo => invoke('pocket:models-inspect',repo),
+    download: id => invoke('pocket:models-download',id),
+    pause: id => invoke('pocket:models-pause',id),
+    resume: id => invoke('pocket:models-resume',id),
+    cancel: id => invoke('pocket:models-cancel',id),
+    importLocal: () => invoke('pocket:models-import'),
+    remove: id => invoke('pocket:models-remove',id),
+    select: id => invoke('pocket:models-select',id),
+    configure: (id,context,temperature) => invoke('pocket:models-configure',id,context,temperature)
+  },
+  updates: {
+    status: () => invoke('pocket:updates-status'),
+    authorizeOnline: () => invoke('pocket:updates-authorize'),
+    revokeOnline: () => invoke('pocket:updates-revoke'),
+    check: () => invoke('pocket:updates-check'),
+    download: () => invoke('pocket:updates-download'),
+    cancel: () => invoke('pocket:updates-cancel'),
+    install: () => invoke('pocket:updates-install'),
+    restore: () => invoke('pocket:updates-restore'),
+    importOffline: () => invoke('pocket:updates-import-offline'),
+    importLocal: () => invoke('pocket:updates-import-local')
+  },
+  workflows:{
+    list:chat=>invoke('pocket:workflows-list',chat),
+    prepare:(chat,recipe,instruction)=>invoke('pocket:workflows-prepare',chat,recipe,instruction),
+    run:id=>invoke('pocket:workflows-run',id),
+    approve:id=>invoke('pocket:workflows-approve',id),
+    cancel:id=>invoke('pocket:workflows-cancel',id)
+  },
+  privacyCleanup:{
+    preview:categories=>invoke('pocket:privacy-preview',categories),
+    execute:id=>invoke('pocket:privacy-execute',id),
+    status:()=>invoke('pocket:privacy-status'),
+    cancel:()=>invoke('pocket:privacy-cancel')
+  },
+  projects: {
+    list: () => invoke('pocket:projects-list'),
+    createProject: (name,id) => invoke('pocket:projects-create',name,id),
+    createConversation: id => invoke('pocket:chats-create',id),
+    openFolder: () => invoke('pocket:projects-open'),
+    importFiles: (project,chat) => invoke('pocket:projects-import',project,chat),
+    dropFiles: (project,chat,files) => invoke('pocket:projects-drop',project,chat,files.map(file=>filePath(file))),
+    removeAttachment: (chat,file) => invoke('pocket:attachment-remove',chat,file),
+    attachExisting: (chat,file) => invoke('pocket:attachment-existing',chat,file),
+    select: (chat,assistant,model) => invoke('pocket:chat-select',chat,assistant,model),
+    addMessage: (chat,text) => invoke('pocket:chat-message',chat,text),
+    retry: chat => invoke('pocket:chat-retry',chat),
+    regenerate: chat => invoke('pocket:chat-regenerate',chat),
+    assistantDraft: input => invoke('pocket:assistant-draft',input),
+    projectInstructions: (project,instructions) => invoke('pocket:project-instructions',project,instructions),
+    approveTemplate: (project,file,kind) => invoke('pocket:template-approve',project,file,kind),
+    analyseForm: (chat,input) => invoke('pocket:form-analyse',chat,input),
+    saveFormReview: (chat,review,text) => invoke('pocket:form-save',chat,review,text),
+    inspectDocuments: chat => invoke('pocket:documents-inspect',chat),
+    saveWordDraft: (chat,message) => invoke('pocket:word-save',chat,message),
+    previewGenerated: (project,file) => invoke('pocket:generated-preview',project,file)
+  },
+  inference: {
+    status: () => invoke('pocket:inference-status'),
+    scan: () => invoke('pocket:inference-scan'),
+    load: (modelId, backend,engine) => invoke('pocket:inference-load', modelId, backend,engine),
+    unload: () => invoke('pocket:inference-unload'),
+    generate: prompt => invoke('pocket:inference-generate', prompt),
+    cancel: () => invoke('pocket:inference-cancel'),
+    clear: () => invoke('pocket:inference-clear')
+  }
+};
+}

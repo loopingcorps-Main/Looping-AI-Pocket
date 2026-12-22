@@ -1,10 +1,7 @@
 # Privacy policy
 
-Looping AI Pocket will not transfer application information to other networked systems unless specifically requested by the person using or operating it. In this developer preview, the application blocks external requests, performs no cloud inference, analytics, telemetry or automatic update requests, and has no working AI or document-upload endpoint.
+The Personal Edition defaults to offline local inference without cloud AI, telemetry or background update checks. Explicitly authorized model discovery and downloads use Hugging Face; approved update checks use GitHub. These requests exclude conversations and project documents.
 
-The selected local workspace contains runtime profiles, caches, temporary files, nonsecret user preferences, optional local technical diagnostic events and backups. These diagnostics record generic technical events, not questions or documents. The preview does not provide encrypted document storage. Avoid using sensitive information until protected storage, authorization and operating-system-level isolation have been implemented and verified.
+Application-controlled profiles, models, conversations, documents, caches, temporary files and technical logs are directed to the portable workspace. Current storage is not an accepted encrypted vault. Local Ollama uses an unauthenticated loopback API in approved Personal development mode. Complete host tracing, disconnected-network acceptance and native Mac testing remain outstanding. Host security logs, paging and browser or OS artifacts may persist.
 
-Third-party runtime and operating-system features can leave traces on the host, such as security logs, paging or native caches. No claim is made that all such traces can be eliminated. Development builds may access official package registries and Electron downloads; the separate signing process may require a signing provider and timestamp service only with authorized release approval. Those services are outside the app's runtime and receive no workspace data.
-
-Institutional policy is a non-operational preview. Access controls, individual authentication and protected journals require further review before any operational deployment.
-
+Institutional operation remains locked pending protected storage, authentication, authorization, governance, audit and security acceptance.

@@ -1,0 +1,144 @@
+import os from 'node:os';
+import path from 'node:path';
+import type {Workspace} from '../../packages/domain/workspace';
+import {HardwareMonitor,emptyGraphics,assessBackends,assessEngines,recommendInference} from '../../packages/domain/hardware';
+import {NvidiaMonitor} from '../../packages/domain/nvidia-monitor';
+import {ModelHub} from '../../packages/domain/model-hub';
+import {PortableOllamaSupervisor} from '../../packages/domain/ollama-portable';
+import {OllamaEngine} from '../../packages/domain/ollama-engine';
+import {LocalLlamaEngine} from '../../packages/domain/llama-engine';
+import {InferenceCoordinator} from '../../packages/domain/inference-coordinator';
+import {ProjectStore} from '../../packages/domain/projects';
+import {ConversationService} from '../../packages/domain/conversation-service';
+import {WorkflowService} from '../../packages/domain/workflows';
+import {createDocumentParser} from '../../packages/domain/document-parser';
+import {PrivacyCleanupManager} from '../../packages/domain/privacy-cleanup';
+import {UpdateManager,UpdateSlots,APPROVED_RELEASE_PUBLIC_KEY} from '../../packages/domain/update-manager';
+import type {ManagedLaunch} from '../../packages/domain/update-supervisor';
+import {loadConfig,saveConfig,defaults,logEvent} from '../../packages/domain/config';
+import {parseSettings} from '../../packages/domain/application-policy';
+import type {BackendId} from '../../packages/contracts/hardware';
+import type {EngineSelection} from '../../packages/contracts/inference';
+import type {Preferences,Status} from '../../packages/contracts/pocket';
+
+type Method=(...args:any[])=>unknown|Promise<unknown>;
+export class BrowserPersonalServices {
+  private config:{preferences:Preferences;recovery:string|null}={preferences:defaults(),recovery:null};
+  private configError:string|null=null;
+  private readonly monitor=new HardwareMonitor();
+  private readonly nvidia:NvidiaMonitor;
+  readonly hub:ModelHub;
+  readonly inference:InferenceCoordinator;
+  readonly projects:ProjectStore;
+  readonly conversations:ConversationService;
+  readonly workflows:WorkflowService;
+  updates:UpdateManager;
+  readonly cleanup:PrivacyCleanupManager;
+  private readonly parser:ReturnType<typeof createDocumentParser>;
+  private readonly methods:Record<string,Method>;
+  private readonly workspace:Workspace;
+  private readonly version:string;
+  private readonly browserRoot:string;
+  private closing=false;
+  private importing=false;
+  constructor(workspace:Workspace,browserRoot:string,assetRoot=browserRoot,managed?:ManagedLaunch|null){
+    if(workspace.deploymentProfile!=='personal')throw new Error('Personal browser mode only');
+    this.workspace=workspace;this.browserRoot=browserRoot;
+    const target={platform:managed?process.platform==='darwin'?'darwin-browser':'win32-browser':process.platform,arch:process.arch,profile:'personal' as const,dataSchema:1 as const};
+    const slots=new UpdateSlots(workspace,target,APPROVED_RELEASE_PUBLIC_KEY);this.version=managed?.slot.version??slots.current().active.version;
+    try{this.config=loadConfig(workspace);}catch(error){this.configError=(error as Error).message;}
+    this.nvidia=new NvidiaMonitor(workspace);
+    this.hub=new ModelHub(workspace,()=>this.status().hardware,()=>this.config.preferences.performanceProfile??'automatic');
+    this.inference=new InferenceCoordinator(workspace,[new OllamaEngine(workspace,new PortableOllamaSupervisor(workspace,true),()=>this.status().hardware),new LocalLlamaEngine(workspace),new LocalLlamaEngine(workspace,120000,'llamafile')]);
+    this.parser=createDocumentParser(path.join(assetRoot,'document-worker.cjs'));
+    this.projects=new ProjectStore(workspace,this.parser);
+    this.conversations=new ConversationService(this.projects,this.inference,()=>this.hub.status().selected,()=>this.closing,result=>this.hub.recordInferenceValidation(result));
+    this.workflows=new WorkflowService(workspace,this.projects,this.conversations,()=>{const state=this.inference.status();return state.state==='ready'&&!!state.activeModel&&(!this.hub.status().selected||this.hub.status().selected===state.activeModel.id);});
+    this.updates=new UpdateManager(workspace,this.version,target);
+    this.cleanup=new PrivacyCleanupManager(workspace,()=>!this.closing&&!this.importing&&!this.workflows.isRunning()&&!this.conversations.isBusy()&&!this.parser.isBusy()&&!this.inference.isBusy()&&this.inference.status().state==='stopped'&&!this.hub.isBusy()&&!this.updates.isBusy());
+    const guard=(method:Method):Method=>(...args)=>{this.allowed();return method(...args);};
+    const idle=(method:Method):Method=>(...args)=>{this.allowed();if(this.workflows.isRunning()||this.importing)throw new Error('Another local task is active');return method(...args);};
+    const stopped=()=>{if(!['stopped','error'].includes(this.inference.status().state))throw new Error('Unload the engine first');};
+    this.methods={
+      'status':()=>this.status(),'initialize':input=>this.save(input,true),'preferences':input=>this.save(input,false),
+      'models-status':guard(()=>this.hub.status()),'models-refresh':guard((verifyContent=true)=>this.hub.refresh(verifyContent)),
+      'models-authorize':guard(()=>this.hub.authorizeOnline()),'models-revoke':guard(()=>this.hub.revokeOnline()),
+      'models-search':guard(query=>this.hub.search(query)),'models-inspect':guard(repo=>this.hub.inspect(repo)),
+      'models-download':guard(id=>this.hub.download(id)),'models-pause':guard(id=>this.hub.pause(id)),
+      'models-resume':guard(id=>this.hub.resume(id)),'models-cancel':guard(id=>this.hub.cancel(id)),
+      'models-remove':idle(async id=>{stopped();const result=this.hub.remove(id,this.inference.status().activeModel?.id??null);await this.inference.scan();return result;}),
+      'models-select':idle(async id=>{const result=await this.hub.select(id);await this.inference.scan();return result;}),
+      'models-configure':idle((id,context,temperature)=>{stopped();return this.hub.configure(id,context,temperature);}),
+      'updates-status':guard(()=>this.updates.status()),'updates-authorize':guard(()=>this.updates.authorizeOnline()),'updates-revoke':guard(()=>this.updates.revokeOnline()),
+      'updates-check':guard(()=>this.updates.check()),'updates-download':guard(()=>this.updates.download()),'updates-cancel':guard(()=>this.updates.cancel()),
+      'updates-install':guard(()=>{throw new Error('Native verified application restart is unavailable in browser testing mode');}),
+      'updates-restore':guard(()=>{throw new Error('Native previous-version activation is unavailable in browser testing mode');}),
+      'updates-import-offline':guard(()=>{throw new Error('Institutional operation is locked');}),
+      'privacy-status':()=>{this.setup();return this.cleanup.status();},'privacy-preview':guard(categories=>this.cleanup.preview(categories)),
+      'privacy-execute':guard(id=>{this.cleanup.approvalPreview(id);return this.cleanup.execute(id);}),
+      'privacy-cancel':()=>{this.setup();return this.cleanup.cancel();},
+      'projects-list':guard(()=>this.projects.list()),'projects-create':idle((name,id)=>this.projects.createProject(name,id)),
+      'chats-create':idle(id=>this.projects.createConversation(id)),
+      'projects-open':guard(id=>{const project=this.projects.list().projects.find(item=>item.id===id);return project?this.projects.openFolder(workspace.resolve(project.folder)):null;}),
+      'attachment-existing':idle((chat,file)=>this.projects.attachExisting(chat,file)),'attachment-remove':idle((chat,file)=>this.projects.removeAttachment(chat,file)),
+      'chat-select':idle((chat,assistant,model)=>this.projects.select(chat,assistant,model)),
+      'chat-message':idle((chat,text)=>this.conversations.send(chat,text)),'chat-retry':idle(chat=>this.conversations.retry(chat,'retry')),'chat-regenerate':idle(chat=>this.conversations.retry(chat,'regenerate')),
+      'assistant-draft':guard(input=>this.projects.assistantDraft(input)),
+      'project-instructions':idle((project,text)=>this.projects.projectInstructions(project,text)),
+      'template-approve':guard((project,file,kind)=>this.projects.approveTemplate(project,file,kind)),
+      'form-analyse':idle((chat,input)=>this.projects.analyseForm(chat,input)),'form-save':idle((chat,review,text)=>this.projects.saveFormReview(chat,review,text)),
+      'documents-inspect':idle(chat=>this.projects.inspectDocuments(chat)),'word-save':idle((chat,message)=>this.projects.saveWordDraft(chat,message)),
+      'generated-preview':idle((project,file)=>this.projects.previewGenerated(project,file)),
+      'workflows-list':guard(chat=>this.workflows.list(chat)),'workflows-prepare':idle((chat,recipe,instruction)=>this.workflows.prepare(chat,recipe,instruction)),
+      'workflows-run':guard(id=>{if(this.conversations.isBusy())throw new Error('A chat request is running');return this.workflows.run(id);}),
+      'workflows-approve':idle(id=>this.workflows.approve(id)),'workflows-cancel':guard(id=>this.workflows.cancel(id)),
+      'inference-status':guard(()=>this.inference.status()),'inference-scan':idle(()=>this.inference.scan()),
+      'inference-load':idle(async(id,backend,selection='automatic')=>{
+        if(typeof id!=='string'||id.length>512||!['CPU','CUDA','Vulkan','Metal'].includes(backend)||!['automatic','llama.cpp','llamafile','ollama'].includes(selection))throw new Error('Invalid inference selection');
+        const result=await this.inference.load(id,backend as BackendId,this.status().hardware,this.config.preferences.performanceProfile??'automatic',this.hub.expectedDigest(id),this.hub.configuration(id),selection as EngineSelection);this.hub.recordLoadVerification(result);return result;
+      }),
+      'inference-unload':idle(()=>this.inference.unload()),'inference-cancel':guard(()=>this.inference.cancel()),'inference-clear':idle(()=>this.inference.clear()),
+      'inference-generate':idle(async prompt=>{if(typeof prompt!=='string')throw new Error('Invalid prompt');const result=await this.inference.generate(prompt);this.hub.recordInferenceValidation(result);return result;})
+    };
+  }
+  private setup(){if(this.closing||!this.config.preferences.setupComplete)throw new Error('Complete Personal setup first');this.workspace.assertPresent();}
+  private allowed(){this.setup();if(this.cleanup.isRunning())throw new Error('Privacy cleanup is running');}
+  status():Status{
+    this.workspace.assertPresent();const enabled=this.config.preferences.nvidiaMonitoring!==false;
+    const nvidia=this.nvidia.current(true,enabled);
+    const graphics=nvidia.state==='measured'?{...emptyGraphics(),state:'detected' as const,devices:nvidia.devices.map(device=>({vendor:'NVIDIA',vendorId:0x10de,deviceId:device.deviceId,name:device.name,driverVersion:device.driverVersion,active:null,dedicatedMemoryBytes:device.dedicatedMemoryBytes}))}:emptyGraphics();
+    const hardware=this.monitor.sample(graphics,process.memoryUsage().rss,nvidia);
+    const enginePid=this.inference.status().enginePid;
+    return {version:this.version,runtimeMode:'browser-test',os:os.type()+' '+os.release(),architecture:process.arch,root:this.workspace.root,workspaceId:this.workspace.id,deploymentProfile:'personal',authentication:'not-required',storageBytes:this.workspace.availableBytes(),valid:!this.configError,initialized:this.workspace.integrity(),error:this.configError,recovery:this.config.recovery,processes:[{pid:process.pid,type:'Local browser server'},...(enginePid?[{pid:enginePid,type:'Local inference engine'}]:[])],hardware,backends:assessBackends(hardware),recommendation:recommendInference(hardware,this.config.preferences.performanceProfile),engines:assessEngines(this.workspace,hardware.platform,hardware.architecture),preferences:this.config.preferences,policy:{offline:true,profile:path.join(this.browserRoot,process.platform==='darwin'?'darwin-'+process.arch+'-profile':'profile'),temporary:this.workspace.resolve('temp/browser-full'),session:'portable-browser-profile'}};
+  }
+  private save(input:unknown,setup:boolean):Status{
+    if(this.closing||this.cleanup.isRunning()||this.configError)throw new Error(this.configError??'Preferences unavailable');
+    if(!setup&&!this.config.preferences.setupComplete)throw new Error('Complete setup first');const value=parseSettings(input);
+    if(setup)this.workspace.initialize();
+    const preferences:Preferences={...this.config.preferences,theme:value.theme,diagnostics:value.diagnostics,language:value.language??this.config.preferences.language??'en',performanceProfile:value.performanceProfile??this.config.preferences.performanceProfile??'automatic',nvidiaMonitoring:value.nvidiaMonitoring??this.config.preferences.nvidiaMonitoring??true,setupComplete:setup||this.config.preferences.setupComplete};
+    saveConfig(this.workspace,preferences);this.config={preferences,recovery:null};logEvent(this.workspace,preferences.diagnostics,setup?'workspace_initialized':'preferences_updated');return this.status();
+  }
+  async invoke(channel:unknown,args:unknown):Promise<unknown>{
+    if(typeof channel!=='string'||!channel.startsWith('pocket:')||!Array.isArray(args)||args.length>5||!Object.hasOwn(this.methods,channel.slice(7)))throw new Error('Unsupported browser operation');
+    if(this.closing)throw new Error('Browser session is closing');return this.methods[channel.slice(7)](...args);
+  }
+  enableManaged(launch:ManagedLaunch){
+    const target={platform:process.platform==='darwin'?'darwin-browser':'win32-browser',arch:process.arch,profile:'personal' as const,dataSchema:1 as const};
+    this.updates=new UpdateManager(this.workspace,launch.slot.version,target,APPROVED_RELEASE_PUBLIC_KEY,undefined,{slots:new UpdateSlots(this.workspace,target,APPROVED_RELEASE_PUBLIC_KEY),runId:launch.runId});
+  }
+  async restartForUpdate(kind:'install'|'restore'){
+    this.allowed();const before=this.updates.status();if(kind==='install'?!before.canInstall:!before.canRestore)throw new Error('Verified browser restart is unavailable');
+    await this.shutdown();const result=kind==='install'?await this.updates.install():await this.updates.restore();
+    if(result.phase!==(kind==='install'?'installing':'restoring'))throw new Error('Verified restart was not queued');return result;
+  }
+  async importLocal(kind:'documents'|'models'|'update',files:string[],project?:unknown,chat?:unknown){
+    this.allowed();if(this.importing||this.workflows.isRunning()||this.conversations.isBusy())throw new Error('Another local task is active');this.importing=true;
+    try{if(kind==='documents')return this.projects.importFiles(project,chat,files);if(kind==='models')return await this.hub.importLocal(files);if(files.length!==1)throw new Error('Select one verified update');return this.updates.importLocal(files[0]);}finally{this.importing=false;}
+  }
+  isBusy(){return this.importing||this.workflows.isRunning()||this.conversations.isBusy()||this.inference.isBusy()||this.parser.isBusy()||this.hub.isBusy()||this.updates.isBusy()||this.cleanup.isRunning();}
+  async shutdown(){
+    if(this.closing)return;this.closing=true;
+    await this.cleanup.shutdown();const results=await Promise.allSettled([this.workflows.shutdown().finally(()=>this.inference.unload()),this.nvidia.stop(),this.updates.shutdown(),this.hub.shutdown(),this.parser.shutdown()]);
+    const failed=results.find(result=>result.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
+  }
+}

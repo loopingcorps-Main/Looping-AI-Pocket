@@ -4,11 +4,6 @@ node_modules/
 dist/
 release/
 test-output/
-*.pdf
-*.doc
-*.docx
-*.xls
-*.xlsx
 *.gguf
 *.ggml
 *.safetensors
@@ -21,7 +16,7 @@ test-output/
 *.app/
 *.dmg
 *.zip
-*.png
+*.partial
 *.log
 *.jsonl
 *.db
@@ -30,12 +25,11 @@ test-output/
 *.key
 *.pfx
 *.p12
-.env
+*.env
 .env.*
 **/pocket.manifest.json
 **/preferences.json
 **/launcher.lock
-**/SIGNATURE_VERIFICATION.json
 /runtime/
 /models/
 /vault/
@@ -47,4 +41,10 @@ test-output/
 /config/
 /engines/
 /licences/
-
+/projects/
+/updates/
+/*.pdf
+/release-prep/
+*.dpapi
+*.pocket-update
+*.sparseimage
