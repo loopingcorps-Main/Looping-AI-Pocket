@@ -210,3 +210,15 @@ test('managed supervisor commits a healthy actual child, restores previous, reje
   slots.queueChange(update.id,'install',randomUUID());assert.equal(slots.recoverForLaunch().slot.id,baseline.id);assert.equal(slots.current().pending,false);
   ws.atomicWrite('updates/installation.json','corrupt');assert.equal(slots.recoverForLaunch().slot.id,baseline.id);assert.deepEqual(hashes(),before);
 });
+
+test('managed launcher can validate a required staged package before any older application starts',async t=>{
+  const ws=fixture(t),browser={...target,platform:'win32-browser'},slots=new UpdateSlots(ws,browser,key);
+  const old=staged(ws,makePackage('0.2.2',{compatibility:browser}),'0.2.2',browser),next=staged(ws,makePackage('0.3.0',{compatibility:browser}),'0.3.0',browser);slots.initialize(old.id);
+  const launched=[];
+  const supervisor=new ManagedUpdateSupervisor(ws,slots,launch=>{
+    launched.push(launch.slot.version);const folder=ws.resolve('updates/handshake');const receipt={schemaVersion:1,workspaceId:ws.id,runId:launch.runId,slotId:launch.slot.id,version:launch.slot.version};
+    const script=`const fs=require('node:fs');const [health,ack,record]=process.argv.slice(1);const value=JSON.parse(record);value.pid=process.pid;fs.writeFileSync(health,JSON.stringify(value));const timer=setInterval(()=>{if(fs.existsSync(ack)){clearInterval(timer);process.exit(0);}},20);`;
+    const child=spawn(process.execPath,['-e',script,path.join(folder,launch.runId+'.health.json'),path.join(folder,launch.runId+'.ack.json'),JSON.stringify(receipt)],{cwd:ws.root,windowsHide:true,stdio:'ignore'});let alive=true;const closed=new Promise(resolve=>child.once('close',(code,signal)=>{alive=false;resolve({code,signal});}));return {pid:child.pid,alive:()=>alive,closed,stop:async()=>{if(alive)child.kill();await closed;}};
+  },5000);
+  try{assert.equal(await supervisor.run(next.id),0);assert.deepEqual(launched,['0.3.0']);assert.equal(slots.current().active.version,'0.3.0');assert.equal(slots.current().pending,false);}finally{await supervisor.shutdown();}
+});

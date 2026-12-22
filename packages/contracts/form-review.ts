@@ -11,6 +11,13 @@ export interface FormReviewInput {
   checklistId:string|null;
   supportingIds:string[];
 }
+export interface AIFormCheckInput {
+  completedId:string;
+  referenceId:string|null;
+  checklistId:string|null;
+  supportingIds:string[];
+  language:'en'|'fr';
+}
 export interface FormFinding {
   kind:'missing'|'incomplete-section'|'inconsistency'|'missing-support'|'extra-field';
   field:string;

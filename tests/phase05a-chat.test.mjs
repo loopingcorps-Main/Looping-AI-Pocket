@@ -55,6 +55,34 @@ test('bounded context contains earlier completed turns and only explicitly attac
   for(const denied of ['Secret Beta','BETA-PRIVATE','PDF-UNPARSED-CONTENT','DETACHED-TEXT'])assert.ok(!wire.includes(denied),denied);
   assert.deepEqual(ctx.omitted,['document.pdf']);assert.equal(ctx.messages.at(-1).role,'user');
 });
+test('conversation deletion removes only the requested chat and keeps project files and an empty project entry',t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),standalone=store.createConversation(null).conversations[0];
+  store.addMessage(standalone.id,'Standalone to remove');
+  const project=store.createProject('Form project').projects[0],chat=project.conversations[0];
+  const file=path.join(ws.root,'form.txt');fs.writeFileSync(file,'Name: Fictional name');
+  store.importFiles(project.id,chat.id,[file]);store.addMessage(chat.id,'Project chat to remove');
+  const after=store.deleteConversation(chat.id).projects[0];assert.equal(after.documents.length,1);assert.equal(after.conversations.length,1);assert.notEqual(after.conversations[0].id,chat.id);assert.equal(after.conversations[0].messages.length,0);
+  assert.equal(fs.readFileSync(ws.resolve(after.documents[0].relativePath),'utf8'),'Name: Fictional name');
+  assert.equal(store.deleteConversation(standalone.id).conversations.length,0);assert.throws(()=>store.deleteConversation(chat.id));
+});
+test('AI form review creates a separate scoped conversation, cites selected sources, and keeps scope on regeneration',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws,async()=>{throw new Error('Unexpected binary parse');});
+  const project=store.createProject('Fictional review').projects[0],chat=project.conversations[0];
+  const files=['completed.txt','reference.txt','unselected.txt'].map(name=>path.join(ws.root,name));
+  fs.writeFileSync(files[0],'Name: Cedar\nAddress:');fs.writeFileSync(files[1],'Name:\nAddress: required');fs.writeFileSync(files[2],'SECRET_UNSELECTED');
+  const seeded=store.importFiles(project.id,chat.id,files).projects[0];const [completed,reference,unselected]=seeded.documents;
+  const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);
+  const input={completedId:completed.id,referenceId:reference.id,checklistId:null,supportingIds:[],language:'en'};
+  const result=await service.checkForm(chat.id,input),review=result.projects[0].conversations.find(item=>item.formCheck);
+  assert.equal(review.title,'AI Form Checker');assert.deepEqual(review.attachmentIds,[completed.id,reference.id]);assert.equal(review.messages.at(-1).engine,'llama.cpp');assert.equal(review.messages.at(-1).sources.length,2);assert.match(review.messages.at(-1).sources[0].text,/Address:/);
+  const wire=JSON.stringify(engine.requests[0]);assert.match(wire,/completed form/);assert.match(wire,/reference/);assert.doesNotMatch(wire,/SECRET_UNSELECTED/);
+  const lowMemory=store.conversationContext(review.id,'regenerate',1024,await store.attachmentSources(review.id,'check form'));
+  assert.ok(lowMemory.sources.some(source=>source.fileId===completed.id));assert.ok(lowMemory.sources.some(source=>source.fileId===reference.id));
+  await service.retry(review.id,'regenerate');assert.doesNotMatch(JSON.stringify(engine.requests[1]),/SECRET_UNSELECTED/);
+  assert.ok(seeded.conversations[0].attachmentIds.includes(unselected.id));
+  await assert.rejects(service.checkForm(chat.id,{...input,supportingIds:[completed.id]}),/different file/);
+  await assert.rejects(service.checkForm(chat.id,{...input,referenceId:'unknown'}),/Unknown project document/);
+});
 test('conversation send, retry, regeneration, context history and engine provenance use controlled engine output only',async t=>{
   const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
   const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);

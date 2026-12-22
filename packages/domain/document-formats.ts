@@ -1,6 +1,7 @@
 import {unzipSync,zipSync,strToU8} from 'fflate';
 import {SaxesParser} from 'saxes';
 import type {DocumentExtraction,DocumentExcerpt} from '../contracts/documents.ts';
+import type {SpreadsheetWorkbook,SpreadsheetValue,SpreadsheetRow} from '../contracts/reports.ts';
 
 const MAX_XML=8*1024*1024;
 const MAX_TOTAL=24*1024*1024;
@@ -73,6 +74,11 @@ export function extractOffice(bytes:Uint8Array,kind:'docx'|'xlsx'):DocumentExtra
     const root=read('word/document.xml');
     return collectExcerpts(descendants(root,'p').map((p,index)=>({locator:'Paragraph '+(index+1),text:descendants(p,'t').map(text).join('')})),['Main document body only; headers, footnotes and images excluded.']);
   }
+  const data=spreadsheetCells(read);
+  return collectExcerpts((function*(){for(const cell of data.cells())yield {locator:cell.sheet+'!'+cell.ref,text:cell.formula?(cell.display?'Cached formula value: '+cell.display:'Formula has no cached value'):cell.display};})(),['Cell values only; formulas are never evaluated. Dates and formatted numbers may appear as raw values.']);
+}
+
+function spreadsheetCells(read:ReturnType<typeof parts>){
   const workbook=read('xl/workbook.xml'),relations=read('xl/_rels/workbook.xml.rels');
   const relationship=new Map(children(relations,'Relationship').map(rel=>[rel.attributes.Id,rel.attributes]));
   const strings:string[]=[];
@@ -81,8 +87,9 @@ export function extractOffice(bytes:Uint8Array,kind:'docx'|'xlsx'):DocumentExtra
     if(shared.TargetMode==='External'||!['sharedStrings.xml','/xl/sharedStrings.xml'].includes(shared.Target))throw new Error('Unsupported shared strings relationship');
     for(const item of children(read('xl/sharedStrings.xml'),'si'))strings.push(descendants(item,'t').map(text).join(''));
   }
+  const sheets=descendants(workbook,'sheet');
   function* cells(){
-    for(const sheet of descendants(workbook,'sheet')){
+    for(const sheet of sheets){
       const id=sheet.attributes['r:id'],rel=relationship.get(id);
       if(!rel||rel.TargetMode==='External'||!rel.Type?.endsWith('/worksheet'))throw new Error('Unsupported worksheet relationship');
       const target=rel.Target.startsWith('/xl/')?rel.Target.slice(1):'xl/'+rel.Target;
@@ -97,12 +104,30 @@ export function extractOffice(bytes:Uint8Array,kind:'docx'|'xlsx'):DocumentExtra
           value=strings[index];
         }else if(type==='inlineStr')value=descendants(cell,'t').map(text).join('');
         else if(type==='b')value=value==='1'?'TRUE':'FALSE';
-        if(formula)value=value?'Cached formula value: '+value:'Formula has no cached value';
-        yield {locator:(sheet.attributes.name??'Sheet')+'!'+ref,text:value};
+        let typed:SpreadsheetValue=value||null;
+        if(type==='b')typed=value==='TRUE';
+        else if((!type||type==='n')&&value&&Number.isFinite(Number(value)))typed=Number(value);
+        yield {sheet:sheet.attributes.name??'Sheet',ref,value:typed,display:value,formula:!!formula};
       }
     }
   }
-  return collectExcerpts(cells(),['Cell values only; formulas are never evaluated. Dates and formatted numbers may appear as raw values.']);
+  return {cells,sheets:sheets.map(sheet=>sheet.attributes.name??'Sheet'),date1904:['1','true'].includes(descendants(workbook,'workbookPr')[0]?.attributes.date1904??'')};
+}
+
+/** Full bounded cell extraction for a new report. Source formulas are never executed. */
+export function readSpreadsheetWorkbook(bytes:Uint8Array):SpreadsheetWorkbook{
+  const data=spreadsheetCells(parts(bytes,'xlsx'));if(data.sheets.length>32||new Set(data.sheets).size!==data.sheets.length)throw new Error('Unsupported worksheet inventory');
+  const rows=new Map(data.sheets.map(name=>[name,new Map<number,SpreadsheetRow>()]));const seen=new Set<string>();let count=0,cachedFormulas=0,uncachedFormulas=0;
+  for(const cell of data.cells()){
+    const match=/^([A-Z]{1,3})(\d+)$/.exec(cell.ref)!;
+    const column=[...match[1]].reduce((sum,char)=>sum*26+char.charCodeAt(0)-64,0)-1;
+    const number=Number(match[2]);if(++count>100000||column>=200)throw new Error('Workbook exceeds the report cell or column limit');
+    const sheet=rows.get(cell.sheet)!;let row=sheet.get(number);if(!row){if(sheet.size>=10000)throw new Error('Worksheet exceeds 10,000 rows');row={number,values:[]};sheet.set(number,row);}
+    while(row.values.length<=column)row.values.push(null);
+    const key=cell.sheet+'\0'+cell.ref;if(seen.has(key))throw new Error('Duplicate spreadsheet cell');seen.add(key);row.values[column]=cell.value;
+    if(cell.formula){if(cell.value===null)uncachedFormulas++;else cachedFormulas++;}
+  }
+  return {date1904:data.date1904,cachedFormulas,uncachedFormulas,sheets:data.sheets.map(name=>({name,rows:[...rows.get(name)!.values()].sort((a,b)=>a.number-b.number).filter(row=>row.values.some(value=>value!==null))}))};
 }
 
 const escapeXml=(value:string)=>value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&apos;');

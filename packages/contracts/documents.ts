@@ -7,6 +7,8 @@ export interface DocumentSource extends DocumentExcerpt {
   fileId:string;
   fileName:string;
   sha256:string;
+  webUrl?:string;
+  retrievedAt?:string;
 }
 export interface DocumentExtraction {
   excerpts:DocumentExcerpt[];

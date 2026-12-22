@@ -1,39 +1,46 @@
-# Looping AI Pocket
+# Looping AI Pocket — Personal Edition 0.5.3
 
-**Version 0.1.5 — Personal Edition development source.** A local-first portable AI workspace with one conversational assistant, projects, local GGUF model management, PDF text extraction, Word and Excel analysis, source citations, document generation and approved local workflows.
+A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
-## Status
+## English
 
-- Windows x64 browser mode has run genuine local inference from physical exFAT USB storage with the official pinned portable Ollama runtime. The low-memory CPU profile automatically loads the selected model and checks integrity before inference.
-- Source citations are reviewed against current retrieved excerpts. Verify consequential answers against their original documents.
-- Mac browser launch preparation includes Apple Silicon and Intel candidates. Native Mac execution and Metal acceleration remain unverified. See [Mac testing](docs/START_HERE_MAC.md).
-- Native Windows Electron execution remains blocked on the test host. Production distribution is deferred. Keep operating-system security enabled.
-- Online model and update features require explicit approval. The encrypted vault and institutional security acceptance remain outstanding. Use public or fictional data for testing.
+- Single local assistant using compatible GGUF models and a portable Ollama engine, with llama.cpp integration retained.
+- Password-protected, encrypted conversations, projects, documents and reports. Named profiles retain separate libraries; the last profile opens after password verification.
+- PDF, Word and Excel analysis, source citations, form review and report generation.
+- Hardware-aware settings, local model management, controlled Hugging Face downloads, authenticated local update packages and rollback.
+- Offline chat and document processing. Internet access through Pocket is explicitly authorised for model and software update operations.
 
-## Build from source
+**Validated Windows personal-use scope:** the physical USB browser mode has demonstrated genuine English and French inference, restored encrypted conversations, automatic profile selection and safe shutdown. This source-only update is not a public binary release. The installed Edge browser may make its own background connections on a connected host. Use the offline launcher with networking disconnected for strict network isolation. Complete host tracing, physical disconnected-network inference and native macOS execution remain pending.
 
-Developer tools: compatible Node.js 24 and pnpm. This source snapshot contains no runtime archives, user data, model weights or private keys.
+Read the [bilingual quick start](docs/user/QUICK_START_EN_FR.md), [full English/French guide](docs/user/USER_GUIDE_EN_FR.md) and [Mac testing instructions](docs/START_HERE_MAC.md). The guide describes a prepared Personal USB workspace; cloning the source alone does not create that workspace.
+
+## Français
+
+Looping AI Pocket est un espace de travail IA local et portable destiné à un usage personnel.
+
+- Assistant unique et modèles GGUF compatibles, avec Ollama portable et intégration llama.cpp.
+- Conversations, projets, documents et rapports chiffrés et protégés par mot de passe. Chaque profil possède sa propre bibliothèque ; le dernier profil s'ouvre après authentification.
+- Analyse PDF, Word et Excel, citations, vérification de formulaires et génération de rapports.
+- Réglages adaptés au matériel, gestion locale des modèles, téléchargements Hugging Face autorisés et mises à jour authentifiées avec restauration.
+- Conversations et analyse hors ligne. Les connexions de Pocket sont réservées aux opérations de modèles et mises à jour explicitement autorisées.
+
+**Périmètre personnel Windows validé :** le mode navigateur sur clé USB physique a démontré l'inférence réelle en français et en anglais, la restauration des conversations chiffrées, l'ouverture automatique du profil et la fermeture sécurisée. Cette mise à jour publie uniquement le code source. Edge peut établir ses propres connexions en arrière-plan lorsque le PC est connecté. Pour une isolation réseau stricte, déconnectez le réseau et utilisez le lanceur hors ligne. Le traçage intégral du PC, l'inférence réseau physiquement déconnecté et l'exécution native macOS restent à valider.
+
+Consultez le [démarrage rapide bilingue](docs/user/QUICK_START_EN_FR.md), le [guide utilisateur complet](docs/user/USER_GUIDE_EN_FR.md) et les [instructions de test Mac](docs/START_HERE_MAC.md).
+
+## Development / Développement
+
+With Node 24.24.0 and pnpm installed on the developer's computer, restore the pinned dependencies with `pnpm install --frozen-lockfile`. Build and run the checks:
 
 ```sh
-pnpm install --frozen-lockfile --ignore-scripts --store-dir .pnpm-store
-node node_modules/electron/install.js
-pnpm exec tsc --noEmit
+pnpm build
+node scripts/build-browser.mjs
 pnpm test
-pnpm run build
+node scripts/build-user-guide.mjs
 ```
 
-The browser mode is in `apps/browser-test`, shared business logic in `packages/domain`, and launchers in `scripts`. It requires an initialized Personal workspace, verified portable runtimes, a compatible model, authenticated application slots and an existing Edge or Chrome browser. See the Mac guide for an already prepared USB. Source builds are distinct from native package acceptance.
-
-For the browser application bundles, after `pnpm run build`:
-
-```sh
-pnpm exec esbuild apps/browser-test/full-server.ts --bundle --platform=node --format=cjs --outfile=dist/browser-full/server.cjs
-pnpm exec esbuild apps/browser-test/full-bridge.ts --bundle --platform=browser --format=iife --outfile=dist/browser-full/bridge.js
-pnpm exec esbuild apps/browser-test/bootstrap.ts --bundle --platform=node --format=cjs --outfile=dist/browser-full/bootstrap.cjs
-```
-
-Copy `apps/browser-test/full.html` as `dist/browser-full/index.html`, and the generated `dist/app/renderer.js`, `document-worker.cjs` and `pdf-assets.zip` into the same browser directory. Copy `apps/desktop/renderer/style.css` as `renderer.css`. Local authenticated packages require the owner-enrolled update trust key. The repository does not contain the owner's private key or distributions.
+The last command generates the bilingual PDF and interactive tutorial under output/pdf. Normal use of a prepared portable workspace uses its bundled verified runtime and an existing compatible browser. Native desktop packaging and institutional operation remain gated. Keep operating-system security controls enabled.
 
 ## Licence
 
-Project-authored source is under [Apache License 2.0](LICENSE). Dependency licences remain independent. See [NOTICE](NOTICE), [third-party notices](THIRD_PARTY_NOTICES.md), [privacy policy](PRIVACY.md) and [security policy](SECURITY.md).
+Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md).

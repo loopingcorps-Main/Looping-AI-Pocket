@@ -24,3 +24,12 @@ test('does not guess between indistinguishable evidence or relabel translation s
   assert.match(ambiguous.text,/unverified source/);
   assert.equal(reviewCitations('Cedar cultive 42 tomates [S2].',evidence,true).text,'Cedar cultive 42 tomates [S2].');
 });
+test('rejects a numerical claim that cannot be supported by its combined sources',()=>{
+  const result=reviewCitations('The invoice total is 900 [S1] [S2].',evidence);
+  assert.equal(result.text,'The invoice total is 900 [unverified source] [unverified source].');
+});
+test('handles decimal commas and citations following sentence punctuation',()=>{
+  const sources=[source('S1','Budget.xlsx','Budget!B10','Investment amount 12.50'),source('S2','Budget.xlsx','Budget!B1','Investment amount 70')];
+  assert.equal(reviewCitations('Le montant de l’investissement est 12,5. [S2]',sources).text,'Le montant de l’investissement est 12,5. [S1]');
+  assert.match(reviewCitations('Budget cell B1 value is 12.5 [S1].',sources).text,/unverified source/);
+});

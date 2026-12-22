@@ -67,6 +67,22 @@ test('controlled AI workflow supplies only approved source data and bounded toke
   assert.equal(findProject(f).generatedDocuments.length,0);assert.ok(findProject(f).conversations[0].messages.some(message=>message.workflowId===record.id&&message.role==='assistant'&&message.engine==='ollama'));
   assert.equal((await f.service.cancel(record.id)).state,'cancelled');assert.throws(()=>f.service.approve(record.id));
 });
+test('deleting a conversation cancels pending workflow approval while preserving documents and audit record',async()=>{
+  const f=fixture(),record=f.service.prepare(f.chat.id,'source-report','');
+  await f.service.run(record.id);const before=findProject(f).documents.length;
+  const next=f.service.deleteConversation(f.chat.id),project=next.projects.find(item=>item.id===f.chat.projectId);
+  assert.equal(project.documents.length,before);assert.notEqual(project.conversations[0].id,f.chat.id);
+  const audit=JSON.parse(fs.readFileSync(f.ws.resolve('workspace/workflows/'+record.id+'.json'),'utf8'));
+  assert.equal(audit.state,'cancelled');assert.throws(()=>f.service.approve(record.id));
+});
+test('AI form checker extracts actual PDF, DOCX and XLSX evidence through the isolated parser',async()=>{
+  const f=fixture(),docs=findProject(f).documents;
+  const pdf=docs.find(file=>file.name.endsWith('.pdf')),word=docs.find(file=>file.name.endsWith('.docx')),excel=docs.find(file=>file.name.endsWith('.xlsx'));
+  const result=await f.chatService.checkForm(f.chat.id,{completedId:word.id,referenceId:pdf.id,checklistId:null,supportingIds:[excel.id],language:'en'});
+  const checked=result.projects.find(project=>project.id===f.chat.projectId).conversations.find(chat=>chat.formCheck);
+  assert.equal(checked.messages.at(-1).engine,'ollama');assert.deepEqual(new Set(checked.messages.at(-1).sources.map(source=>source.fileId)),new Set([word.id,pdf.id,excel.id]));
+  assert.match(JSON.stringify(f.engine.requests[0].messages),/completed form/);
+});
 test('translation isolates explicitly requested document format and asks for target-language text',async()=>{
   const f=fixture();const plan=f.service.prepare(f.chat.id,'translation','Translate the Word notes into French.');
   const result=await f.service.run(plan.id);assert.equal(result.state,'awaiting-approval');
@@ -118,4 +134,16 @@ test('conflicting draft bytes are never overwritten after approval and saving ca
 test('shutdown cancels real document worker and preserves interrupted work state',async()=>{
   const f=fixture();const planned=f.service.prepare(f.chat.id,'source-report','');const pending=f.service.run(planned.id);
   await f.service.shutdown();assert.equal((await pending).state,'cancelled');assert.throws(()=>f.service.list(f.chat.id),/closing/);assert.equal(findProject(f).generatedDocuments.length,0);
+});
+
+test('project model preference governs generation and deleting a project cancels pending workflow approvals',async()=>{
+  const f=fixture();const planned=f.service.prepare(f.chat.id,'source-report','');
+  await f.service.run(planned.id);
+  f.store.projectSettings(f.chat.projectId,'Use clear concise language.','models/other.gguf');
+  assert.equal(f.chatService.modelReady(f.chat.id),false);
+  f.store.projectSettings(f.chat.projectId,'Use clear concise language.',modelId);
+  assert.equal(f.chatService.modelReady(f.chat.id),true);
+  const result=f.service.deleteProject(f.chat.projectId);assert.equal(result.projects.some(item=>item.id===f.chat.projectId),false);
+  const audit=JSON.parse(fs.readFileSync(f.ws.resolve('workspace/workflows/'+planned.id+'.json'),'utf8'));
+  assert.equal(audit.state,'cancelled');assert.throws(()=>f.service.approve(planned.id));
 });

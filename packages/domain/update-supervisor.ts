@@ -86,10 +86,15 @@ export class ManagedUpdateSupervisor {
   private removeHandshake(runId:string){
     for(const kind of ['health','ack'] as const)try{const file=this.workspace.resolve(receiptPath(runId,kind),true);if(fs.existsSync(file))fs.unlinkSync(this.workspace.resolve(receiptPath(runId,kind)));}catch{/* preserve evidence on storage failure */}
   }
-  async run():Promise<number>{
+  async run(requiredStagedId?:string):Promise<number>{
     const recovered=this.slots.recoverForLaunch();let slot=recovered.slot;
     let trial:{runId:string;state:InstallationState;previous:VerifiedSlot;kind:'install'|'restore'}|null=null;
     let recovery=recovered.recovery;
+    if(requiredStagedId){
+      const runId=randomUUID();this.slots.queueChange(requiredStagedId,'install',runId);
+      const pending=this.slots.pendingForRun(runId);if(!pending)throw new Error('Required verified update is unavailable');
+      trial={runId,state:pending.state,previous:pending.previous,kind:pending.kind};slot=pending.candidate;
+    }
     this.workspace.createDirectory(DIRECTORY);
     for(let transitions=0;transitions<8;transitions++){
       const launch={slot,runId:randomUUID()};let child:ManagedProcess|null=null;

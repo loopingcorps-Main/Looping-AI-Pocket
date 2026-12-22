@@ -7,7 +7,10 @@ import {Workspace} from '../../packages/domain/workspace';
 import {desktopPortableEnvironment} from '../../packages/domain/portable-environment';
 import {MAX_MODEL_BYTES} from '../../packages/domain/hugging-face';
 import {MAX_UPDATE_BYTES} from '../../packages/domain/update-package';
+import {PersonalVault} from '../../packages/domain/personal-vault';
+import {PersonalProfiles} from '../../packages/domain/personal-profiles';
 import {BrowserPersonalServices} from './full-services';
+import {replyBeforeClose,closeHttpGracefully,ejectAcknowledgement} from './graceful-close';
 import {runBrowserChecks} from './full-validation';
 import {APPROVED_RELEASE_PUBLIC_KEY} from '../../packages/domain/update-manager';
 import {managedChildLaunch,publishManagedHealth,awaitManagedAcknowledgement,MANAGED_RESTART_EXIT} from '../../packages/domain/update-supervisor';
@@ -26,7 +29,7 @@ if(!managed){const lock=fs.openSync(lockPath,'wx',0o600);fs.writeFileSync(lock,S
 let services:BrowserPersonalServices;
 try{services=new BrowserPersonalServices(ws,browserRoot,assetRoot,managed);}catch(error){if(!managed)fs.unlinkSync(lockPath);throw error;}
 const secret=()=>randomBytes(32).toString('base64url');
-const token=secret();let grant:string|null=secret(),origin='',closing=false,lastSeen=Date.now(),opened=false;
+const vault=new PersonalVault(ws),profiles=new PersonalProfiles(ws);let token:string|null=null,challenge:string|null=null,profileToken:string|null=null;let grant:string|null=secret(),origin='',closing=false,lastSeen=Date.now(),opened=false;
 function authentic(header:string|undefined,expected:string|null){if(!header||!expected)return false;const a=Buffer.from(header),b=Buffer.from('Bearer '+expected);return a.length===b.length&&timingSafeEqual(a,b);}
 const security={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()'};
 function json(res:http.ServerResponse,code:number,data:unknown){res.writeHead(code,{...security,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));}
@@ -60,20 +63,43 @@ async function receive(req:http.IncomingMessage,value:Batch,index:number){
   const file=value.files[index];if(!file||file.complete||value.active||value.committing||req.headers['content-type']!=='application/octet-stream'||Number(req.headers['content-length'])!==file.size)throw new Error('Invalid file upload');
   value.active=req;const relative=batchDirectory(value.id)+'/'+file.name;
   let fd:number|undefined,count=0;
+  const documentBytes=value.kind==='documents'?Buffer.alloc(file.size):null;
   try{
-    fd=fs.openSync(ws.resolve(relative,true),'wx',0o600);req.setTimeout(60000,()=>req.destroy());
-    for await(const chunk of req){ws.assertPresent();count+=chunk.length;if(count>file.size)throw new Error('File exceeded declared size');let offset=0;while(offset<chunk.length){const written=fs.writeSync(fd,chunk,offset,chunk.length-offset);if(written<=0)throw new Error('USB write failed');offset+=written;}}
-    if(count!==file.size)throw new Error('Interrupted file transfer');fs.fsyncSync(fd);file.complete=true;return {bytes:count};
+    if(!documentBytes)fd=fs.openSync(ws.resolve(relative,true),'wx',0o600);req.setTimeout(60000,()=>req.destroy());
+    for await(const chunk of req){ws.assertPresent();count+=chunk.length;if(count>file.size)throw new Error('File exceeded declared size');if(documentBytes){chunk.copy(documentBytes,count-chunk.length);}else{let offset=0;while(offset<chunk.length){const written=fs.writeSync(fd!,chunk,offset,chunk.length-offset);if(written<=0)throw new Error('USB write failed');offset+=written;}}}
+    if(count!==file.size)throw new Error('Interrupted file transfer');if(documentBytes)ws.writeProtectedFile(relative,documentBytes,true);else fs.fsyncSync(fd!);file.complete=true;return {bytes:count};
   }catch(error){if(fd!==undefined){fs.closeSync(fd);fd=undefined;}try{if(fs.existsSync(ws.resolve(relative,true)))fs.unlinkSync(ws.resolve(relative));}catch{/* removal */}throw error;}
-  finally{if(fd!==undefined)fs.closeSync(fd);value.active=null;}
+  finally{documentBytes?.fill(0);if(fd!==undefined)fs.closeSync(fd);value.active=null;}
 }
-async function drain(exitCode=0){
-  if(closing)return;closing=true;
-  if(batch?.active)batch.active.destroy();
-  while(batch?.active||batch?.committing)await new Promise(resolve=>setTimeout(resolve,100));
-  if(batch)try{cleanBatch(batch);}catch{/* storage absent */}
-  try{await services.shutdown();console.log('Browser services safely closed.');}
-  finally{if(!managed)try{if(fs.readFileSync(ws.resolve('runtime/browser-test/session.lock'),'utf8')===String(process.pid))fs.unlinkSync(lockPath);}catch{}process.exitCode=exitCode;server.close();server.closeAllConnections();if(managed&&process.connected)process.disconnect?.();}
+let shutdownTask:Promise<void>|null=null,drainTask:Promise<void>|null=null;
+function stopLocalServices():Promise<void>{
+  if(shutdownTask)return shutdownTask;
+  closing=true;token=null;challenge=null;profileToken=null;grant=null;
+  shutdownTask=(async()=>{
+    try{
+      while(vault.isBusy())await new Promise(resolve=>setTimeout(resolve,100));
+      if(batch?.active)batch.active.destroy();
+      while(batch?.active||batch?.committing)await new Promise(resolve=>setTimeout(resolve,100));
+      if(batch)cleanBatch(batch);
+    }finally{try{await services.shutdown();}finally{vault.lock();}}
+    console.log('Browser services safely closed.');
+  })();return shutdownTask;
+}
+function drain(exitCode=0):Promise<void>{
+  if(drainTask)return drainTask;
+  drainTask=(async()=>{
+    let code=exitCode;
+    try{await stopLocalServices();}catch{code=1;console.error('Pocket shutdown could not be fully confirmed.');}
+    finally{
+      if(!managed)try{if(fs.readFileSync(ws.resolve('runtime/browser-test/session.lock'),'utf8')===String(process.pid))fs.unlinkSync(lockPath);}catch{}
+      process.exitCode=code;await closeHttpGracefully(server);if(managed&&process.connected)process.disconnect?.();
+    }
+  })();return drainTask;
+}
+function acknowledgeAndDrain(res:http.ServerResponse,code:number,data:unknown,exitCode=0){replyBeforeClose(res,security,code,data,()=>void drain(exitCode));}
+async function shutdownReply(res:http.ServerResponse,data:{ready:true}|{closed:true}){
+  try{await stopLocalServices();acknowledgeAndDrain(res,200,'ready' in data?ejectAcknowledgement(data):data);}
+  catch(error){const message=error instanceof Error?error.message:'Local services could not be stopped';const failure={ready:false,closing:true,error:message.replaceAll(ws.root,'<USB workspace>').slice(0,600)};acknowledgeAndDrain(res,'ready' in data?200:500,'ready' in data?ejectAcknowledgement(failure):failure,1);}
 }
 const passive=new Set(['pocket:status','pocket:inference-status','pocket:models-status','pocket:updates-status','pocket:projects-list','pocket:workflows-list','pocket:privacy-status']);
 const server=http.createServer(async(req,res)=>{
@@ -83,16 +109,42 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&Object.hasOwn(assets,route)){const [file,type]=assets[route];const assetRelative=path.relative(ws.root,path.join(assetRoot,file)).split(path.sep).join('/');res.writeHead(200,{...security,'Content-Type':type});res.end(fs.readFileSync(ws.resolve(assetRelative)));return;}
     if(req.method!=='POST'&&req.method!=='PUT'){json(res,404,{error:'Unknown request'});return;}
     if(req.headers.origin!==origin||req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){json(res,403,{error:'Origin denied'});return;}
-    if(route==='/api/session'&&req.method==='POST'){if(!authentic(req.headers.authorization,grant)){json(res,401,{error:'Invalid session grant'});return;}await body(req);grant=null;lastSeen=Date.now();if(managed){publishManagedHealth(ws,managed,process.pid);await awaitManagedAcknowledgement(ws,managed,process.pid);services.enableManaged(managed);}json(res,200,{token});return;}
+    if(route==='/api/session'&&req.method==='POST'){if(!authentic(req.headers.authorization,grant)){json(res,401,{error:'Invalid session grant'});return;}await body(req);grant=null;lastSeen=Date.now();if(managed){publishManagedHealth(ws,managed,process.pid);await awaitManagedAcknowledgement(ws,managed,process.pid);services.enableManaged(managed);}challenge=secret();json(res,200,{challenge,setupRequired:vault.setupRequired()});return;}
+    if(route==='/api/locked-close'&&req.method==='POST'){
+      if(!authentic(req.headers.authorization,challenge)||vault.isBusy()){json(res,403,{error:'Unlock operation active or unauthorized'});return;}
+      await body(req);await shutdownReply(res,{closed:true});return;
+    }
+    if(route==='/api/unlock'&&req.method==='POST'){
+      if(closing||!authentic(req.headers.authorization,challenge)){json(res,401,{error:'Launch authorization required'});return;}
+      const input=await body(req);lastSeen=Date.now();
+      try{await vault.unlock(input.password,input.confirmation);profiles.prepare();}catch(error){vault.lock();json(res,403,{error:error instanceof Error?error.message:'Unlock failed',setupRequired:vault.setupRequired()});return;}
+      if(closing){vault.lock();json(res,503,{error:'Session closing'});return;}
+      challenge=null;profileToken=secret();json(res,200,{profileToken,profiles:profiles.list(),preferredProfileId:profiles.preferredProfile()});return;
+    }
+    if(route==='/api/profiles'&&req.method==='POST'){
+      if(closing||!authentic(req.headers.authorization,profileToken)){json(res,401,{error:'Profile selection authorization required'});return;}
+      lastSeen=Date.now();const input=await body(req);
+      if(input.action==='create'){json(res,200,{profiles:profiles.create(input.name)});return;}
+      if(input.action==='rename'){json(res,200,{profiles:profiles.rename(input.id,input.name)});return;}
+      if(input.action==='delete'){json(res,200,profiles.delete(input.id,input.approved));return;}
+      if(input.action==='select'){
+        profiles.select(input.id);profileToken=null;token=secret();json(res,200,{token});
+        if(process.argv.includes('--validate'))void runBrowserChecks(ws,origin,token).catch(()=>console.error('Browser validation failed'));
+        return;
+      }
+      if(input.action==='close'){await shutdownReply(res,{closed:true});return;}
+      if(input.action==='list'){json(res,200,{profiles:profiles.list()});return;}
+      json(res,400,{error:'Unknown profile operation'});return;
+    }
     if(!authentic(req.headers.authorization,token)){json(res,401,{error:'Authentication required'});return;}
     if(closing){json(res,503,{error:'Session closing'});return;}lastSeen=Date.now();ws.assertPresent();
     if(route==='/api/invoke'&&req.method==='POST'){
       const input=await body(req);
       if(input.channel==='pocket:updates-install'||input.channel==='pocket:updates-restore'){
         if(!managed||batch)throw new Error('Managed browser restart unavailable or file transfer active');
-        const result=await services.restartForUpdate(input.channel==='pocket:updates-install'?'install':'restore');json(res,200,{result});setTimeout(()=>void drain(MANAGED_RESTART_EXIT).catch(()=>{}),150);return;
+        const result=await services.restartForUpdate(input.channel==='pocket:updates-install'?'install':'restore');await stopLocalServices();acknowledgeAndDrain(res,200,{result},MANAGED_RESTART_EXIT);return;
       }
-      if(input.channel==='pocket:eject'){if(batch){json(res,200,{ready:false,error:'Finish or cancel file transfer first'});return;}await services.shutdown();json(res,200,{ready:true});setTimeout(()=>void drain().catch(()=>{}),150);return;}
+      if(input.channel==='pocket:eject'){if(batch){json(res,200,ejectAcknowledgement({ready:false,error:'Finish or cancel file transfer first'}));return;}await shutdownReply(res,{ready:true});return;}
       if(batch&&!passive.has(input.channel)){json(res,409,{error:'Finish the selected file import first'});return;}
       json(res,200,{result:await services.invoke(input.channel,input.args)});return;
     }
@@ -111,25 +163,40 @@ const server=http.createServer(async(req,res)=>{
     json(res,404,{error:'Unknown request'});
   }catch(error){if(!res.headersSent)json(res,400,{error:(error instanceof Error?error.message:'Local operation failed').replaceAll(ws.root,'<USB workspace>').slice(0,600)});else res.end();}
 });
-server.on('connect',(_request,socket)=>socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'));
+server.on('connect',(_request,socket)=>{socket.on('error',()=>socket.destroy());socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');});
+server.on('clientError',(_error,socket)=>socket.destroy());
 server.requestTimeout=0;server.headersTimeout=10000;server.maxHeadersCount=40;
-const timer=setInterval(()=>{try{ws.assertPresent();if(opened&&!services.isBusy()&&Date.now()-lastSeen>120000)void drain().catch(()=>{});}catch{void drain().catch(()=>{});}},5000);timer.unref();
+const timer=setInterval(()=>{try{ws.assertPresent();if(opened&&!closing&&!vault.isBusy()&&!services.isBusy()&&Date.now()-lastSeen>(token?120000:600000))void drain().catch(()=>{});}catch{void drain().catch(()=>{});}},5000);timer.unref();
 server.on('close',()=>clearInterval(timer));process.on('SIGINT',()=>void drain());process.on('SIGTERM',()=>void drain());
 process.on('message',message=>{if(managed&&message&&typeof message==='object'&&(message as {shutdown?:unknown}).shutdown===true)void drain();});
 async function main(){
   await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});const address=server.address();if(!address||typeof address==='string')throw new Error('No loopback address');origin='http://127.0.0.1:'+address.port;
-  const invoke=(channel:string,args:unknown[]=[],auth=token,source=origin)=>fetch(origin+'/api/invoke',{method:'POST',headers:{Authorization:'Bearer '+auth,Origin:source,'Content-Type':'application/json'},body:JSON.stringify({channel,args})});
-  const invalid=await invoke('pocket:status',[],'invalid'),foreign=await invoke('pocket:status',[],token,'https://example.invalid'),unknown=await invoke('pocket:arbitrary-command');
-  if(invalid.status!==401||foreign.status!==403||unknown.status!==400)throw new Error('Local access-control checks failed');
-  console.log('Full browser local access-control checks passed.');
-  if(process.argv.includes('--validate'))await runBrowserChecks(ws,origin,token);
+  const invoke=(channel:string,args:unknown[]=[],auth='invalid',source=origin)=>fetch(origin+'/api/invoke',{method:'POST',headers:{Authorization:'Bearer '+auth,Origin:source,'Content-Type':'application/json'},body:JSON.stringify({channel,args})});
+  const invalid=await invoke('pocket:status'),foreign=await invoke('pocket:status',[],'invalid','https://example.invalid'),protectedData=await invoke('pocket:projects-list');
+  if(invalid.status!==401||foreign.status!==403||protectedData.status!==401)throw new Error('Locked session access-control checks failed');
+  for(const retired of ['pocket:arbitrary-command','pocket:chat-web-research','pocket:chat-web-cancel']){let denied=false;try{await services.invoke(retired,[]);}catch{denied=true;}if(!denied)throw new Error('Unsupported operation accepted');}
+  console.log('Locked browser access-control checks passed.');
   const browsers=process.platform==='darwin'?['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']:['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'];
   const edge=browsers.find(filename=>fs.existsSync(filename));if(!edge)throw new Error('A compatible installed Edge or Chrome browser is required');
   const profile=process.platform==='darwin'?'runtime/browser-full/darwin-'+process.arch+'-profile':'runtime/browser-full/profile';
   const cache=process.platform==='darwin'?'cache/browser-full-darwin-'+process.arch:'cache/browser-full';ws.createDirectory(profile);ws.createDirectory(cache);
+  // This is Pocket's dedicated browser profile, never the user's regular Edge profile.
+  ws.createDirectory(profile+'/Default');const preferencePath=profile+'/Default/Preferences';
+  const preferenceFile=ws.resolve(preferencePath,true);
+  const preferences=fs.existsSync(preferenceFile)?JSON.parse(fs.readFileSync(preferenceFile,'utf8')):{};
+  if(!preferences||typeof preferences!=='object'||Array.isArray(preferences))throw new Error('Invalid portable browser preferences');
+  if(preferences.credentials_enable_service!==false||preferences.profile?.password_manager_enabled!==false){
+    preferences.credentials_enable_service=false;preferences.profile={...preferences.profile,password_manager_enabled:false};
+    ws.atomicWrite(preferencePath,JSON.stringify(preferences));
+  }
   const env=desktopPortableEnvironment(ws,process.env);env.TEMP=env.TMP=env.TMPDIR=ws.resolve('temp/browser-full');
-  const child=spawn(edge,['--user-data-dir='+ws.resolve(profile),'--disk-cache-dir='+ws.resolve(cache),'--disable-background-networking','--disable-sync','--disable-component-update','--no-first-run','--no-default-browser-check','--proxy-server='+origin,'--app='+origin+'/#'+grant],{cwd:root,env,windowsHide:false,stdio:'ignore'});
+  const child=spawn(edge,[
+    '--user-data-dir='+ws.resolve(profile),'--disk-cache-dir='+ws.resolve(cache),
+    '--disable-background-networking','--disable-background-mode','--disable-sync','--disable-component-update',
+    '--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-features=Translate',
+    '--no-first-run','--no-default-browser-check','--proxy-server='+origin,'--app='+origin+'/#'+grant
+  ],{cwd:root,env,windowsHide:false,stdio:'ignore'});
   child.unref();
   child.once('error',error=>{console.error(error.message);void drain();});child.once('spawn',()=>{opened=true;lastSeen=Date.now();console.log('Full Personal browser workspace opened.');});
 }
-void main().catch(error=>{console.error(error instanceof Error?error.message:error);process.exitCode=1;void drain();});
+void main().catch(error=>{console.error(error instanceof Error?error.message:error);process.exitCode=1;void drain(1);});

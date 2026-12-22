@@ -70,10 +70,7 @@ const projects = new ProjectStore(workspace,documentParser);
 let updates = new UpdateManager(workspace,app.getVersion(),updateTarget);
 const modelHub = new ModelHub(workspace,()=>getStatus().hardware,()=>config.preferences.performanceProfile??'automatic',undefined,()=>({...institutionalUpdateContext,approvedModelSha256:[]}));
 const conversationService = new ConversationService(projects,inference,()=>modelHub.status().selected,()=>closing||ejectPreparing,result=>modelHub.recordInferenceValidation(result));
-const workflows=new WorkflowService(workspace,projects,conversationService,()=>{
-  const state=inference.status(),selected=modelHub.status().selected;
-  return state.state==='ready'&&!!state.activeModel&&(!selected||selected===state.activeModel.id);
-});
+const workflows=new WorkflowService(workspace,projects,conversationService,chat=>conversationService.modelReady(chat));
 let graphics = emptyGraphics();
 let gpuProbePending = false;
 let lastGpuProbe = 0;
@@ -326,6 +323,9 @@ else {
     ipcMain.handle('pocket:projects-list',event=>{authorizeInference(event);return projects.list();});
     ipcMain.handle('pocket:projects-create',(event,name,id)=>{authorizeWorkflowIdle(event);return projects.createProject(name,id);});
     ipcMain.handle('pocket:chats-create',(event,id)=>{authorizeWorkflowIdle(event);return projects.createConversation(id);});
+    ipcMain.handle('pocket:projects-delete',(event,id)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy()||inference.isBusy())throw new Error('Finish the active local task before deleting a project');return workflows.deleteProject(id);});
+    ipcMain.handle('pocket:project-settings',(event,id,instructions,model)=>{authorizeWorkflowIdle(event);return projects.projectSettings(id,instructions,model);});
+    ipcMain.handle('pocket:chats-delete',(event,chat)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy()||inference.isBusy())throw new Error('Finish the active local task before deleting a conversation');return workflows.deleteConversation(chat);});
     ipcMain.handle('pocket:projects-open',async event=>{
       authorizeInference(event);
       const result=await dialog.showOpenDialog(window!,{title:translate(config.preferences.language??deployment.defaultLanguage,'Open a managed Pocket project folder'),defaultPath:workspace.resolve('projects',true),properties:['openDirectory','dontAddToRecent','noResolveAliases']});
@@ -351,9 +351,13 @@ else {
     ipcMain.handle('pocket:assistant-draft',(event,input)=>{authorizeInference(event);return projects.assistantDraft(input);});
     ipcMain.handle('pocket:template-approve',(event,project,file,kind)=>{authorizeInference(event);return projects.approveTemplate(project,file,kind);});
     ipcMain.handle('pocket:form-analyse',(event,chat,input)=>{authorizeWorkflowIdle(event);return projects.analyseForm(chat,input);});
+    ipcMain.handle('pocket:form-ai-check',(event,chat,input)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy())throw new Error('Another document is being checked');return conversationService.checkForm(chat,input);});
     ipcMain.handle('pocket:form-save',(event,chat,review,text)=>{authorizeWorkflowIdle(event);return projects.saveFormReview(chat,review,text);});
     ipcMain.handle('pocket:documents-inspect',(event,chat)=>{authorizeWorkflowIdle(event);return projects.inspectDocuments(chat);});
     ipcMain.handle('pocket:word-save',(event,chat,message)=>{authorizeWorkflowIdle(event);return projects.saveWordDraft(chat,message);});
+    ipcMain.handle('pocket:spreadsheet-inspect',(event,project,file)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.inspectSpreadsheet(project,file);});
+    ipcMain.handle('pocket:report-create',(event,chat,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.createReport(chat,input);});
+    ipcMain.handle('pocket:project-export',(event,project,file,approved)=>{authorizeWorkflowIdle(event);return projects.exportProjectFile(project,file,approved);});
     ipcMain.handle('pocket:generated-preview',(event,project,file)=>{authorizeWorkflowIdle(event);return projects.previewGenerated(project,file);});
     ipcMain.handle('pocket:project-instructions',(event,id,text)=>{authorizeWorkflowIdle(event);return projects.projectInstructions(id,text);});
     ipcMain.handle('pocket:workflows-list',(event,chat)=>{authorizeInference(event);return workflows.list(chat);});

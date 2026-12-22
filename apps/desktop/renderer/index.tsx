@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {isSessionUnavailable,isSessionClosed} from '../../../packages/contracts/local-session';
 import { createRoot } from 'react-dom/client';
 import { translate } from '../../../packages/contracts/localization';
 import { DEPLOYMENT_PROFILES } from '../../../packages/contracts/deployment';
@@ -97,18 +98,38 @@ function App() {
   const [nvidiaMonitoring,setNvidiaMonitoring] = useState(true);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
-  const [closing,setClosing] = useState(false);
+  type ShutdownPhase='running'|'closing'|'closed'|'disconnected'|'uncertain';
+  const [phase,setPhase]=useState<ShutdownPhase>('running');
+  const phaseRef=useRef<ShutdownPhase>('running');
+  const refreshing=useRef(false);
+  const closing=phase!=='running';
+  function transition(next:ShutdownPhase){phaseRef.current=next;setPhase(next);}
+  function statusError(error:unknown){
+    if(phaseRef.current!=='running')return;
+    if(isSessionClosed(error))transition('closed');
+    else if(isSessionUnavailable(error))transition('disconnected');
+    else setError(String(error));
+  }
   const t = (text:string) => translate(language,text);
   const formatBytes = (bytes:number|null) => bytes === null ? t('Unavailable') : new Intl.NumberFormat(language,{maximumFractionDigits:1}).format(bytes/1073741824)+' GiB';
-  async function refresh() { try { setStatus(await window.pocket.status()); } catch(e) { setError(String(e)); } }
-  useEffect(() => {
-    window.pocket.status().then(s => {
-      setStatus(s); setTheme(s.preferences.theme); setDiagnostics(s.preferences.diagnostics);
-      setPerformanceProfile(s.preferences.performanceProfile ?? 'automatic'); setNvidiaMonitoring(s.preferences.nvidiaMonitoring !== false);
-      setLanguage(s.preferences.language ?? DEPLOYMENT_PROFILES[s.deploymentProfile].defaultLanguage);
-    }).catch(e => setError(String(e)));
-    const timer = setInterval(refresh,3000); return () => clearInterval(timer);
+  async function refresh(){
+    if(phaseRef.current!=='running'||refreshing.current)return;
+    refreshing.current=true;
+    try{const next=await window.pocket.status();if(phaseRef.current==='running')setStatus(next);}
+    catch(error){statusError(error);}finally{refreshing.current=false;}
+  }
+  useEffect(()=>{
+    let live=true;
+    window.pocket.status().then(s=>{
+      if(!live||phaseRef.current!=='running')return;
+      setStatus(s);setTheme(s.preferences.theme);setDiagnostics(s.preferences.diagnostics);
+      setPerformanceProfile(s.preferences.performanceProfile??'automatic');setNvidiaMonitoring(s.preferences.nvidiaMonitoring!==false);
+      setLanguage(s.preferences.language??DEPLOYMENT_PROFILES[s.deploymentProfile].defaultLanguage);
+    }).catch(error=>{if(live)statusError(error);});
+    return ()=>{live=false;};
   },[]);
+  const hasStatus=status!==null;
+  useEffect(()=>{if(!hasStatus||phase!=='running')return;const timer=setInterval(()=>void refresh(),3000);return ()=>clearInterval(timer);},[hasStatus,phase]);
   useEffect(() => { document.documentElement.dataset.theme=theme; document.documentElement.lang=language; },[theme,language]);
   async function save(setup:boolean) {
     setBusy(true);setError('');
@@ -118,9 +139,16 @@ function App() {
       setStatus(next);if(setup)setStep(5);
     } catch(e){setError(String(e));} finally{setBusy(false);}
   }
-  async function eject() {
-    try { const result=await window.pocket.prepareEject(); if(!result.ready)setError(result.error||t('Unable to prepare workspace'));else setClosing(true); }
-    catch(e){setError(String(e));}
+  async function eject(){
+    if(phaseRef.current!=='running')return;
+    setError('');transition('closing');
+    try{
+      const result=await window.pocket.prepareEject();
+      if(!result||typeof result.ready!=='boolean'){transition('uncertain');return;}
+      if(result.ready){transition('closed');return;}
+      setError(result.error||t('Unable to prepare workspace'));
+      transition(result.closing?'uncertain':'running');
+    }catch(error){setError(isSessionUnavailable(error)?'':String(error));transition('uncertain');}
   }
   const generalSettings=<>
     <div className="setting"><div><strong>{t('Appearance')}</strong><p>{t('Choose the workspace theme.')}</p></div><select aria-label={t('Theme')} value={theme} onChange={e=>setTheme(e.target.value as Theme)}><option value="dark">{t('Midnight')}</option><option value="light">{t('Daylight')}</option></select></div>
@@ -134,17 +162,18 @@ function App() {
   const networkSettings=<><div className="setting"><div><strong>{t('Network policy')}</strong><p>{t('External requests are blocked by the application.')}</p></div><span className="badge">{t('Offline')}</span></div>
   </>;
   const settings=<>{generalSettings}{privacySettings}{advancedSettings}{networkSettings}</>;
+  if(phase!=='running')return <main className="shutdown-view" role="status" aria-live="polite"><section className="pane shutdown-card"><div className="logo" aria-hidden="true"/><h1>{t(phase==='closing'?'Closing Pocket…':phase==='closed'?'Pocket is closed':phase==='disconnected'?'Local Pocket session disconnected':'Shutdown could not be confirmed')}</h1><p>{t(phase==='closing'?'Saving your workspace and stopping local AI services. Please wait.':phase==='closed'?'Local services have stopped. Close this window, wait for the launcher to finish, then safely eject your USB.':'Close this window and check that the launcher has finished before ejecting your USB. Reopen Pocket from the USB to continue.')}</p>{phase==='uncertain'&&error&&<p role="alert" className="alert">{error}</p>}</section></main>;
   if(!status)return <main className="loading" role="status">{error||t('Checking portable workspace…')}</main>;
   const institutional=status.deploymentProfile==='institutional';
   const wizard=!status.preferences.setupComplete||step===5;
   if(!wizard)return <ConversationWorkspace status={status} language={language} closing={closing} appError={error||status.error||undefined} save={()=>void save(false)} eject={()=>void eject()} settings={{
     General:<section className="pane">{generalSettings}<div className="setting"><strong>{t('Startup behaviour')}</strong><span>{t('Open AI Chat')}</span></div></section>,
     'AI Models':<ModelManager status={status} language={language}/>,
-    'Privacy and Security':<section className="pane">{privacySettings}{networkSettings}<dl><dt>{t('Profile location')}</dt><dd className="path">{status.policy.profile}</dd><dt>{t('Temporary files')}</dt><dd className="path">{status.policy.temporary}</dd><dt>{t('Renderer session')}</dt><dd>{t(status.policy.session)}</dd><dt>{t('Data storage')}</dt><dd className="path">{status.root}</dd></dl><p>{t('Project records are currently unencrypted. Use fictional data only.')}</p><PrivacyCleanup language={language} locked={institutional} browserTest={status.runtimeMode==='browser-test'}/></section>,
+    'Privacy and Security':<section className="pane">{privacySettings}{networkSettings}{status.personalProfile&&<p>{t('Active profile')}: <strong>{status.personalProfile.name}</strong> · {t('Close and relaunch Pocket to add, rename, delete or switch profiles.')}</p>}<dl><dt>{t('Profile location')}</dt><dd className="path">{status.policy.profile}</dd><dt>{t('Temporary files')}</dt><dd className="path">{status.policy.temporary}</dd><dt>{t('Renderer session')}</dt><dd>{t(status.policy.session)}</dd><dt>{t('Data storage')}</dt><dd className="path">{status.root}</dd></dl><p>{t(status.protectedStorage?'Password-protected USB storage. Conversations, project files and reports are encrypted. Exported copies are readable by other software.':'Project records are currently unencrypted. Use fictional data only.')}</p><PrivacyCleanup language={language} locked={institutional} browserTest={status.runtimeMode==='browser-test'}/></section>,
     Advanced:<><section className="pane">{advancedSettings}</section><HardwarePanel status={status} language={language}/><EnginePanel status={status} language={language}/><section className="pane"><h2>{t('Application processes')}</h2><div className="processes">{status.processes.map(p=><span key={p.pid}>{p.type} · PID {p.pid}</span>)}</div></section></>
   }}/>;
   return <div className="app">
-    <aside><div className="brand"><div className="logo">∞</div><div><b>Looping AI</b><small>POCKET</small></div></div>
+    <aside><div className="brand"><div className="logo" aria-hidden="true"/><div><b>Looping AI</b><small>POCKET</small></div></div>
       <div className="sidebar-caption">{t(institutional?'Institutional Edition':'Personal Edition')}</div>
       <nav><span className="sidebar-caption">{t('Setup')}</span></nav>
       <div className="side-bottom"><div className="connection"><i/>{t('Offline mode')}</div><button className="eject" disabled={closing} onClick={eject}>⏏ {t(institutional?'Close application':'Close and prepare to eject')}</button><small>{t('Version')} {status.version}</small></div>

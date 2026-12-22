@@ -1,11 +1,17 @@
 import {parentPort,workerData} from 'node:worker_threads';
 import {unzipSync} from 'fflate';
-import {collectExcerpts,extractOffice} from './document-formats.ts';
+import {collectExcerpts,extractOffice,readSpreadsheetWorkbook} from './document-formats.ts';
+import {generatePdfReport} from './pdf-report.ts';
 import type {DocumentExcerpt} from '../contracts/documents.ts';
 
 async function extract(){
-  const {bytes,kind,pdfAssets}=workerData as {bytes:Uint8Array;kind:string;pdfAssets?:Uint8Array};
+  const {bytes,kind,pdfAssets,title,content}=workerData as {bytes:Uint8Array;kind:string;pdfAssets?:Uint8Array;title?:string;content?:string};
+  if(kind==='generate-pdf'){
+    if(typeof title!=='string'||typeof content!=='string')throw new Error('PDF generation inputs missing');
+    return generatePdfReport(title,content);
+  }
   if(!(bytes instanceof Uint8Array)||bytes.length>32*1024*1024)throw new Error('Document exceeds parser limit');
+  if(kind==='xlsx-table')return readSpreadsheetWorkbook(bytes);
   if(kind==='docx'||kind==='xlsx')return extractOffice(bytes,kind);
   if(kind!=='pdf')throw new Error('Unsupported analysis format');
   // Both PDF.js modules are compiled into the trusted worker and all resources arrive as bytes.

@@ -28,7 +28,9 @@ export interface Status {
   root: string;
   workspaceId: string;
   deploymentProfile: DeploymentProfile;
-  authentication: 'not-required' | 'planned-locked';
+  authentication: 'not-required' | 'planned-locked' | 'password-unlocked';
+  protectedStorage?:boolean;
+  personalProfile?:{id:string;name:string};
   storageBytes: number | null;
   valid: boolean;
   initialized: boolean;
@@ -46,7 +48,7 @@ export interface PocketAPI {
   status(): Promise<Status>;
   initialize(settings: EditablePreferences): Promise<Status>;
   preferences(settings: EditablePreferences): Promise<Status>;
-  prepareEject(): Promise<{ ready: boolean; error?: string }>;
+  prepareEject(): Promise<{ ready: boolean; error?: string; closing?: boolean }>;
   inference: InferenceAPI;
   projects: ProjectsAPI;
   updates: UpdatesAPI;

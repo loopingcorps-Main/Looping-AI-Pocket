@@ -1,7 +1,41 @@
 import type {FormFinding,FormReview} from '../contracts/form-review.ts';
+import type {DocumentSource} from '../contracts/documents.ts';
 import {randomUUID} from 'node:crypto';
 
 export const FORM_TEXT_LIMIT=256*1024;
+export interface ExplicitFormField {name:string;value:string;blank:boolean;label:string}
+
+/** Only classify explicit Field: value lines visible in the completed-form excerpts. */
+export function explicitFormFields(sources:DocumentSource[],completedId:string):ExplicitFormField[]{
+  const fields=new Map<string,ExplicitFormField>();const ambiguous=new Set<string>();
+  for(const source of sources.filter(item=>item.fileId===completedId))for(const original of source.text.split(/\r?\n/)){
+    const line=original.replace(/^(?:Paragraph|Line)\s+\d+(?:\s*\/\s*excerpt\s+\d+)?:\s*/i,'');
+    const match=line.match(/^([^:\n]{1,80}):\s*(.{0,200})$/);if(!match||!match[1].trim())continue;
+    const name=match[1].trim(),value=match[2].trim(),key=name.normalize('NFC').toLowerCase();
+    const blank=!value||/^(?:\[(?:blank|empty|vide|à compléter)\]|_{2,}|-{2,})[.!]?$/i.test(value);
+    const old=fields.get(key);if(old&&old.value!==value)ambiguous.add(key);else if(!old)fields.set(key,{name,value,blank,label:source.label});
+  }
+  return [...fields].filter(([key])=>!ambiguous.has(key)).map(([,field])=>field).slice(0,30);
+}
+
+export function presentFormCheck(modelText:string,fields:ExplicitFormField[],language:'en'|'fr'):{text:string;warnings:string[]}{
+  if(!fields.length)return {text:modelText,warnings:[]};
+  const french=language==='fr',escape=(text:string)=>text.replace(/[\\`*_{}\[\]#<>]/g,'\\$&');
+  const facts=fields.map(field=>'- '+escape(field.name)+': '+(field.blank?(french?'champ vide':'blank field'):escape(field.value))+' ['+field.label+']');
+  const conflicting=new Set<string>();
+  const annotated=modelText.split('\n').map(line=>{
+    const statements=line.split(/(?<=[.!?])\s+/);
+    const matched=fields.filter(field=>!field.blank&&statements.some(statement=>{
+      const normalized=statement.toLocaleLowerCase();
+      return normalized.includes(field.name.toLocaleLowerCase())&&/\b(missing|blank|empty|absent|manquant|vide|incomplet)\b/i.test(statement)&&!/\b(?:not missing|not blank|not empty|is present|est présent|est renseigné)\b/i.test(statement);
+    }));
+    if(!matched.length)return line;
+    matched.forEach(field=>conflicting.add(field.name));
+    return '> '+(french?'Affirmation IA à vérifier : ':'AI statement requiring review: ')+line;
+  }).join('\n');
+  const warnings=conflicting.size?[`${french?'Contradiction possible dans les suggestions IA':'Possible contradiction in AI suggestions'}: ${[...conflicting].join(', ')}. ${french?'Vérifiez les valeurs explicites ci-dessus.':'Use the explicit extracted values above.'}`]:[];
+  return {text:[french?'### Champs explicites extraits':'### Explicit extracted fields',...facts,'',french?'### Suggestions de l’IA (à vérifier)':'### AI suggestions (review required)',annotated].join('\n'),warnings};
+}
 export type FormSource={name:string;text:string};
 type Field={name:string;key:string;section:string;value:string;source:string};
 const normalized=(value:string)=>value.normalize('NFC').trim().toLocaleLowerCase('en-US');

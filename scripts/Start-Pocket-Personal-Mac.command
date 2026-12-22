@@ -13,7 +13,6 @@ IMAGE="$RUNTIME/mac-runtime-$ARCH.sparseimage"
 MOUNT="$RUNTIME/mac-mount-$ARCH"
 BOOTSTRAP="$RUNTIME/browser-full/bootstrap.cjs"
 if [ ! -f "$ROOT/pocket.manifest.json" ] || [ ! -f "$BOOTSTRAP" ]; then echo 'Portable workspace or browser bootstrap missing.'; exit 1; fi
-if [ -e "$RUNTIME/browser-test/session.lock" ]; then echo 'Close the previous Pocket session before opening this USB.'; exit 1; fi
 if [ ! -x '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' ] && [ ! -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]; then echo 'Pocket requires an existing Microsoft Edge or Google Chrome browser on this Mac.'; exit 1; fi
 mkdir -p "$MOUNT" "$ROOT/temp/browser-full"
 export TMPDIR="$ROOT/temp/browser-full" TEMP="$ROOT/temp/browser-full" TMP="$ROOT/temp/browser-full"

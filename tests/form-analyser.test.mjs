@@ -5,7 +5,7 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {Workspace} from '../packages/domain/workspace.ts';
 import {ProjectStore} from '../packages/domain/projects.ts';
-import {compareForms} from '../packages/domain/form-review.ts';
+import {compareForms,explicitFormFields,presentFormCheck} from '../packages/domain/form-review.ts';
 import {translate} from '../packages/contracts/localization.ts';
 
 const src=(name,text)=>({name,text});
@@ -13,6 +13,14 @@ const reference=src('reference.txt','[Applicant]\nName:\nAddress:\nReference num
 const completed=src('completed.txt','[Applicant]\nName: Mars Gardener\nAddress:\nReference number: 123\n');
 const supporting=src('support.txt','[Applicant]\nName: Mars Gardener\nReference number: 124\n');
 const checklist=src('checklist.txt','Required document: support.txt\nRequired document: evidence.pdf\n');
+test('explicit form evidence distinguishes a blank address from a populated reference and flags contradictory AI claims',()=>{
+  const excerpts=[{label:'S1',fileId:'completed',text:'Paragraph 1: Applicant name: Cedar.\nParagraph 2: Address: [blank].\nParagraph 3: Reference number: 42.'},{label:'S2',fileId:'reference',text:'Paragraph 1: Applicant name: required.\nParagraph 2: Address: required.\nParagraph 3: Reference number: required.'}];
+  const fields=explicitFormFields(excerpts,'completed');assert.deepEqual(fields.map(field=>[field.name,field.blank]),[['Applicant name',false],['Address',true],['Reference number',false]]);
+  const result=presentFormCheck('Address missing.\nReference number is missing. [S1]',fields,'en');
+  assert.match(result.text,/Reference number: 42\. \[S1\]/);assert.match(result.text,/Address: blank field \[S1\]/);assert.match(result.text,/AI statement requiring review: Reference number is missing/);assert.match(result.warnings.join(' '),/Reference number/);
+  const correct=presentFormCheck('The address is missing. The reference number is present with value 42.',fields,'en');
+  assert.deepEqual(correct.warnings,[]);assert.doesNotMatch(correct.text,/AI statement requiring review/);
+});
 function fixture(t,profile='personal'){
   const parent=fs.mkdtempSync(path.resolve('test-output/form-controlled-'));
   t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));

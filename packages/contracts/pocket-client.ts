@@ -51,6 +51,9 @@ return {
     list: () => invoke('pocket:projects-list'),
     createProject: (name,id) => invoke('pocket:projects-create',name,id),
     createConversation: id => invoke('pocket:chats-create',id),
+    deleteConversation: id => invoke('pocket:chats-delete',id),
+    deleteProject: id => invoke('pocket:projects-delete',id),
+    projectSettings: (id,instructions,model) => invoke('pocket:project-settings',id,instructions,model),
     openFolder: () => invoke('pocket:projects-open'),
     importFiles: (project,chat) => invoke('pocket:projects-import',project,chat),
     dropFiles: (project,chat,files) => invoke('pocket:projects-drop',project,chat,files.map(file=>filePath(file))),
@@ -64,9 +67,13 @@ return {
     projectInstructions: (project,instructions) => invoke('pocket:project-instructions',project,instructions),
     approveTemplate: (project,file,kind) => invoke('pocket:template-approve',project,file,kind),
     analyseForm: (chat,input) => invoke('pocket:form-analyse',chat,input),
+    checkForm: (chat,input) => invoke('pocket:form-ai-check',chat,input),
     saveFormReview: (chat,review,text) => invoke('pocket:form-save',chat,review,text),
     inspectDocuments: chat => invoke('pocket:documents-inspect',chat),
     saveWordDraft: (chat,message) => invoke('pocket:word-save',chat,message),
+    inspectSpreadsheet: (project,file) => invoke('pocket:spreadsheet-inspect',project,file),
+    createReport: (chat,input) => invoke('pocket:report-create',chat,input),
+    exportProjectFile: (project,file,approved) => invoke('pocket:project-export',project,file,approved),
     previewGenerated: (project,file) => invoke('pocket:generated-preview',project,file)
   },
   inference: {

@@ -39,15 +39,15 @@ export class WorkflowService {
   private readonly workspace:Workspace;
   private readonly projects:ProjectStore;
   private readonly conversations:ConversationService;
-  private readonly modelReady:()=>boolean;
-  constructor(workspace:Workspace,projects:ProjectStore,conversations:ConversationService,modelReady:()=>boolean){
+  private readonly modelReady:(conversationId:string)=>boolean;
+  constructor(workspace:Workspace,projects:ProjectStore,conversations:ConversationService,modelReady:(conversationId:string)=>boolean){
     this.workspace=workspace;this.projects=projects;this.conversations=conversations;this.modelReady=modelReady;
   }
   isRunning():boolean{return this.active!==null;}
   private allowed(){
     if(this.workspace.deploymentProfile!=='personal')throw new Error('Institutional workflows are locked');
     if(this.closed)throw new Error('Workflows are closing');
-    this.workspace.assertPresent();
+    this.workspace.assertPresent();this.workspace.requireProtectedAccess();
     if(!this.recovered){
       this.workspace.createDirectory(DIRECTORY);
       for(const record of this.records())if(record.state==='running'||record.state==='saving'){
@@ -59,9 +59,7 @@ export class WorkflowService {
   }
   private path(id:unknown){if(typeof id!=='string'||!UUID.test(id))throw new Error('Invalid workflow identifier');return DIRECTORY+'/'+id+'.json';}
   private read(id:unknown):WorkflowRecord{
-    const path=this.workspace.resolve(this.path(id));const stat=fs.lstatSync(path);
-    if(!stat.isFile()||stat.size>MAX_RECORD_BYTES)throw new Error('Invalid workflow record');
-    const record=JSON.parse(fs.readFileSync(path,'utf8')) as WorkflowRecord;
+    const record=JSON.parse(this.workspace.readProtectedFile(this.path(id),MAX_RECORD_BYTES).toString('utf8')) as WorkflowRecord;
     if(record.id!==id||!UUID.test(record.projectId)||!UUID.test(record.conversationId)||!WORKFLOW_RECIPES.includes(record.recipe)||!STATES.includes(record.state)||typeof record.instruction!=='string'||record.instruction.length>1200||!Array.isArray(record.attachments)||record.attachments.length<1||record.attachments.length>8||record.attachments.some(file=>!UUID.test(file.id)||typeof file.name!=='string'||file.name.length>255)||!Array.isArray(record.steps)||record.steps.map(step=>step.id).join(',')!==stepsFor(record.recipe).join(',')||record.steps.some(step=>!STEP_STATES.includes(step.state))||!Array.isArray(record.events)||record.events.length>32||record.events.some((event,index)=>event.sequence!==index+1||!STATES.includes(event.state)))throw new Error('Invalid workflow record');
     return record;
   }
@@ -72,7 +70,7 @@ export class WorkflowService {
   }
   private write(record:WorkflowRecord){
     const data=JSON.stringify(record,null,2);if(Buffer.byteLength(data)>MAX_RECORD_BYTES)throw new Error('Workflow record exceeds storage limit');
-    this.workspace.atomicWrite(this.path(record.id),data);
+    this.workspace.writeProtectedFile(this.path(record.id),Buffer.from(data));
   }
   private transition(record:WorkflowRecord,state:WorkflowState,stepId:WorkflowStepId|null,detail:string,stepState?:WorkflowStepState){
     const time=now();record.state=state;record.updatedAt=time;
@@ -118,7 +116,7 @@ export class WorkflowService {
     this.allowed();if(this.active)throw new Error('Another workflow is active');
     const record=this.read(id);if(record.state!=='planned')throw new Error('Only a planned workflow can run');
     this.verifyScope(record);
-    if(record.recipe!=='source-report'&&!this.modelReady())throw new Error('Load a verified local model before running this workflow');
+    if(record.recipe!=='source-report'&&!this.modelReady(record.conversationId))throw new Error('Load a verified local model before running this workflow');
     const controller=new AbortController();
     this.transition(record,'running','extract','Reading the approved project attachments','running');
     const done=this.execute(record,controller);
@@ -183,6 +181,24 @@ export class WorkflowService {
     if(record.state==='planned'||record.state==='awaiting-approval')this.transition(record,'cancelled',record.state==='awaiting-approval'?'review':null,'Workflow cancelled by user',record.state==='awaiting-approval'?'cancelled':undefined);
     else if(record.state==='saving'||record.state==='running')throw new Error('Workflow execution state is unavailable');
     return record;
+  }
+  deleteConversation(conversationId:unknown):ChatSnapshot{
+    this.allowed();if(this.isRunning()||this.conversations.isBusy())throw new Error('Finish the active local task before deleting a conversation');
+    const snapshot=this.projects.list();if(![...snapshot.conversations,...snapshot.projects.flatMap(project=>project.conversations)].some(chat=>chat.id===conversationId))throw new Error('Unknown conversation');
+    // Retain workflow audit records and saved documents; pending approvals cannot outlive their chat.
+    for(const record of this.records().filter(item=>item.conversationId===conversationId)){
+      if(record.state==='planned'||record.state==='awaiting-approval')this.transition(record,'cancelled',record.state==='awaiting-approval'?'review':null,'Conversation deleted by user',record.state==='awaiting-approval'?'cancelled':undefined);
+    }
+    return this.projects.deleteConversation(conversationId);
+  }
+  deleteProject(projectId:unknown):ChatSnapshot{
+    this.allowed();if(this.isRunning()||this.conversations.isBusy())throw new Error('Finish the active local task before deleting a project');
+    const project=this.projects.list().projects.find(item=>item.id===projectId);
+    if(!project)throw new Error('Unknown project');
+    for(const record of this.records().filter(item=>item.projectId===projectId)){
+      if(record.state==='planned'||record.state==='awaiting-approval')this.transition(record,'cancelled',record.state==='awaiting-approval'?'review':null,'Project deleted by user',record.state==='awaiting-approval'?'cancelled':undefined);
+    }
+    return this.projects.deleteProject(projectId);
   }
   async shutdown():Promise<void>{
     this.closed=true;if(this.active){this.active.controller.abort(new Error('Workflow cancelled during shutdown'));await this.active.done;}
