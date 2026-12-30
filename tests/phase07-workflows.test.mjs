@@ -22,9 +22,10 @@ const modelId='models/controlled.gguf';
 function controlledEngine(){
   const state={...initialInferenceStatus(),state:'ready',engine:'ollama',settings:{context:4096,backend:'CPU'},activeModel:{id:modelId,relativePath:modelId}};
   let release=null,hold=false;const requests=[];
+  const started=Promise.withResolvers();
   return {engineId:'ollama',requests,status:()=>({...state}),scan:async()=>({...state}),load:async()=>({...state}),generate:async()=>({...state}),
-    generateMessages:async(messages,maxTokens)=>{requests.push({messages:structuredClone(messages),maxTokens});state.state='generating';state.generation='streaming';if(hold)await new Promise(resolve=>{release=resolve;});if(state.generation!=='cancelled'){state.generation='complete';state.response='Controlled response, Cedar total 42 [S1].';}state.state='ready';return {...state};},
-    cancel:async()=>{state.generation='cancelled';release?.();return {...state};},unload:async()=>{state.state='stopped';return {...state};},clear:()=>({...state}),hold:()=>{hold=true;}};
+    generateMessages:async(messages,maxTokens)=>{requests.push({messages:structuredClone(messages),maxTokens});state.state='generating';state.generation='streaming';if(hold)await new Promise(resolve=>{release=resolve;started.resolve();});if(state.generation!=='cancelled'){state.generation='complete';state.response='Controlled response, Cedar total 42 [S1].';}state.state='ready';return {...state};},
+    cancel:async()=>{state.generation='cancelled';release?.();return {...state};},unload:async()=>{state.state='stopped';return {...state};},clear:()=>({...state}),hold:()=>{hold=true;return started.promise;}};
 }
 function fixture(profile='personal',customParser){
   const folder=fs.mkdtempSync(path.join(root,'workspace-'));fs.writeFileSync(path.join(folder,'pocket.manifest.json'),JSON.stringify({formatVersion:1,workspaceId:randomUUID(),deploymentProfile:profile}));
@@ -97,11 +98,11 @@ test('invalid recipe, traversal ID, changed attachments, missing model and insti
   const missing=new WorkflowService(f.ws,f.store,f.chatService,()=>false),planned=missing.prepare(f.chat.id,'summary','');await assert.rejects(missing.run(planned.id),/Load a verified local model/);
   const institutional=fixture('institutional');assert.throws(()=>institutional.service.list(f.chat.id),/Institutional workflows/);
 });
-test('active workflow cancellation stops the controlled engine and preserves no completed response or output',async()=>{
-  const f=fixture();f.engine.hold();const record=f.service.prepare(f.chat.id,'summary','');const pending=f.service.run(record.id);
+test('active workflow cancellation stops the controlled engine and preserves no completed response or output',{timeout:45000},async()=>{
+  const f=fixture();const started=f.engine.hold();const record=f.service.prepare(f.chat.id,'summary','');const pending=f.service.run(record.id);
   await assert.rejects(f.service.run(record.id),/Another workflow/);
-  for(let i=0;i<100&&f.inference.status().state!=='generating';i++)await new Promise(resolve=>setTimeout(resolve,25));
-  assert.equal(f.inference.status().state,'generating');const cancelled=await f.service.cancel(record.id);assert.equal(cancelled.state,'cancelled');assert.equal((await pending).state,'cancelled');
+  await Promise.race([started,pending.then(result=>{throw new Error('Workflow ended before controlled generation: '+result.state);})]);
+  assert.equal(f.inference.status().state,'generating');const cancelled=await f.service.cancel(record.id);assert.equal(cancelled.state,'cancelled');assert.equal((await pending).state,'cancelled');assert.equal(f.parser.isBusy(),false);assert.equal(f.inference.status().conversationId,null);
   assert.ok(!findProject(f).conversations[0].messages.some(message=>message.workflowId===record.id&&message.role==='assistant'));assert.equal(findProject(f).generatedDocuments.length,0);
 });
 test('interrupted jobs do not restart; explicitly reapproved save recovers the same registered file',async()=>{
@@ -133,7 +134,8 @@ test('conflicting draft bytes are never overwritten after approval and saving ca
 });
 test('shutdown cancels real document worker and preserves interrupted work state',async()=>{
   const f=fixture();const planned=f.service.prepare(f.chat.id,'source-report','');const pending=f.service.run(planned.id);
-  await f.service.shutdown();assert.equal((await pending).state,'cancelled');assert.throws(()=>f.service.list(f.chat.id),/closing/);assert.equal(findProject(f).generatedDocuments.length,0);
+  assert.equal(f.parser.isBusy(),true);
+  await f.service.shutdown();assert.equal(f.parser.isBusy(),false);assert.equal((await pending).state,'cancelled');assert.throws(()=>f.service.list(f.chat.id),/closing/);assert.equal(findProject(f).generatedDocuments.length,0);
 });
 
 test('project model preference governs generation and deleting a project cancels pending workflow approvals',async()=>{

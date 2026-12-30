@@ -53,7 +53,8 @@ return {
     createConversation: id => invoke('pocket:chats-create',id),
     deleteConversation: id => invoke('pocket:chats-delete',id),
     deleteProject: id => invoke('pocket:projects-delete',id),
-    projectSettings: (id,instructions,model) => invoke('pocket:project-settings',id,instructions,model),
+    projectSettings: (id,instructions,model,memory) => invoke('pocket:project-settings',id,instructions,model,...(memory===undefined?[]:[memory])),
+    compareVersions: (id,before,after) => invoke('pocket:versions-compare',id,before,after),
     openFolder: () => invoke('pocket:projects-open'),
     importFiles: (project,chat) => invoke('pocket:projects-import',project,chat),
     dropFiles: (project,chat,files) => invoke('pocket:projects-drop',project,chat,files.map(file=>filePath(file))),
@@ -74,6 +75,7 @@ return {
     inspectSpreadsheet: (project,file) => invoke('pocket:spreadsheet-inspect',project,file),
     createReport: (chat,input) => invoke('pocket:report-create',chat,input),
     exportProjectFile: (project,file,approved) => invoke('pocket:project-export',project,file,approved),
+    reviewReport: (chat,input) => invoke('pocket:report-review',chat,input),
     previewGenerated: (project,file) => invoke('pocket:generated-preview',project,file)
   },
   inference: {

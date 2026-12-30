@@ -125,7 +125,7 @@ test('institutional network stays disabled and offline import requires trusted a
   assert.equal(manager.importOffline(file,admin).phase,'verified');assert.equal(manager.status().canInstall,false);
 });
 test('GitHub client rejects arbitrary initial URL and unapproved redirects',async ()=>{
-  const transport=new GitHubReleaseTransport(),candidate=chooseCandidate([release('0.2.0',makePackage('0.2.0'))],'0.1.0',target);
+  const transport=new GitHubReleaseTransport((...args)=>globalThis.fetch(...args)),candidate=chooseCandidate([release('0.2.0',makePackage('0.2.0'))],'0.1.0',target);
   await assert.rejects(transport.asset({...candidate,url:'https://example.invalid/file'},new AbortController().signal),/Unapproved/);
   const original=globalThis.fetch;
   globalThis.fetch=async()=>new Response(null,{status:302,headers:{location:'http://127.0.0.1:9000/private'}});

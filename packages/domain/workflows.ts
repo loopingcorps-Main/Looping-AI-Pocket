@@ -119,7 +119,11 @@ export class WorkflowService {
     if(record.recipe!=='source-report'&&!this.modelReady(record.conversationId))throw new Error('Load a verified local model before running this workflow');
     const controller=new AbortController();
     this.transition(record,'running','extract','Reading the approved project attachments','running');
-    const done=this.execute(record,controller);
+    const done=this.projects.activity.run('request',()=>this.execute(record,controller),result=>{
+      if(result.state==='cancelled')return 'cancelled';
+      if(result.state==='failed'||result.state==='interrupted')return 'error';
+      return result.state==='awaiting-approval'||result.state==='complete'?'complete':null;
+    });
     this.active={id:record.id,controller,done};
     try{return await done;}finally{this.active=null;}
   }

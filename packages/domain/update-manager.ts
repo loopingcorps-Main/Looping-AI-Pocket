@@ -51,10 +51,12 @@ async function readBounded(response:Response,limit:number):Promise<Buffer>{
   }finally{await stream.cancel().catch(()=>{});stream.releaseLock();}
 }
 export class GitHubReleaseTransport implements ReleaseTransport {
+  private readonly request:typeof fetch;
+  constructor(request:typeof fetch=async()=>{throw new Error('Offline / Hors ligne');}){this.request=request;}
   async releases(signal:AbortSignal):Promise<unknown>{
     const releases:unknown[]=[];
     for(let page=1;page<=5;page++){
-      const response=await fetch(RELEASE_API+'?per_page=100&page='+page,{headers:HEADER,redirect:'error',signal,credentials:'omit'});
+      const response=await this.request(RELEASE_API+'?per_page=100&page='+page,{headers:HEADER,redirect:'error',signal,credentials:'omit'});
       if(!response.ok)throw new Error('GitHub update check failed (HTTP '+response.status+')');
       const data=JSON.parse((await readBounded(response,4*1024**2)).toString('utf8'));
       if(!Array.isArray(data)||data.length>100)throw new Error('Invalid GitHub release page');
@@ -68,7 +70,7 @@ export class GitHubReleaseTransport implements ReleaseTransport {
     if(candidate.url!==expected)throw new Error('Unapproved update URL');
     let destination=new URL(expected);
     for(let hop=0;hop<=3;hop++){
-      const response=await fetch(destination,{headers:{'User-Agent':HEADER['User-Agent'],Accept:'application/octet-stream'},redirect:'manual',signal,credentials:'omit'});
+      const response=await this.request(destination,{headers:{'User-Agent':HEADER['User-Agent'],Accept:'application/octet-stream'},redirect:'manual',signal,credentials:'omit'});
       if(response.status>=300&&response.status<400){
         const location=response.headers.get('location');await response.body?.cancel();
         if(!location)throw new Error('Missing release redirect');
@@ -145,6 +147,7 @@ export class UpdateManager {
   isBusy():boolean{return this.operation!==null;}
   authorizeOnline():UpdateStatus{
     if(this.target.profile!=='personal')throw new Error('Institutional updates are permanently offline');
+    if(this.transport instanceof GitHubReleaseTransport)throw new Error('Personal offline mode: use local imports / Mode hors ligne : importation locale uniquement');
     this.workspace.assertPresent();this.online=true;return this.status();
   }
   approvalIdentity():string{

@@ -9,6 +9,7 @@ import {MAX_MODEL_BYTES} from '../../packages/domain/hugging-face';
 import {MAX_UPDATE_BYTES} from '../../packages/domain/update-package';
 import {PersonalVault} from '../../packages/domain/personal-vault';
 import {PersonalProfiles} from '../../packages/domain/personal-profiles';
+import {launchDisplayMode} from '../../packages/contracts/display-mode';
 import {BrowserPersonalServices} from './full-services';
 import {replyBeforeClose,closeHttpGracefully,ejectAcknowledgement} from './graceful-close';
 import {runBrowserChecks} from './full-validation';
@@ -92,7 +93,8 @@ function drain(exitCode=0):Promise<void>{
     try{await stopLocalServices();}catch{code=1;console.error('Pocket shutdown could not be fully confirmed.');}
     finally{
       if(!managed)try{if(fs.readFileSync(ws.resolve('runtime/browser-test/session.lock'),'utf8')===String(process.pid))fs.unlinkSync(lockPath);}catch{}
-      process.exitCode=code;await closeHttpGracefully(server);if(managed&&process.connected)process.disconnect?.();
+      await closeHttpGracefully(server);
+      process.exitCode=code;if(managed&&process.connected)process.disconnect?.();
     }
   })();return drainTask;
 }
@@ -109,7 +111,7 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&Object.hasOwn(assets,route)){const [file,type]=assets[route];const assetRelative=path.relative(ws.root,path.join(assetRoot,file)).split(path.sep).join('/');res.writeHead(200,{...security,'Content-Type':type});res.end(fs.readFileSync(ws.resolve(assetRelative)));return;}
     if(req.method!=='POST'&&req.method!=='PUT'){json(res,404,{error:'Unknown request'});return;}
     if(req.headers.origin!==origin||req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){json(res,403,{error:'Origin denied'});return;}
-    if(route==='/api/session'&&req.method==='POST'){if(!authentic(req.headers.authorization,grant)){json(res,401,{error:'Invalid session grant'});return;}await body(req);grant=null;lastSeen=Date.now();if(managed){publishManagedHealth(ws,managed,process.pid);await awaitManagedAcknowledgement(ws,managed,process.pid);services.enableManaged(managed);}challenge=secret();json(res,200,{challenge,setupRequired:vault.setupRequired()});return;}
+    if(route==='/api/session'&&req.method==='POST'){if(!authentic(req.headers.authorization,grant)){json(res,401,{error:'Invalid session grant'});return;}await body(req);grant=null;lastSeen=Date.now();if(managed){publishManagedHealth(ws,managed,process.pid);await awaitManagedAcknowledgement(ws,managed,process.pid);services.enableManaged(managed);}challenge=secret();json(res,200,{challenge,setupRequired:vault.setupRequired(),displayMode:launchDisplayMode(process.argv)});return;}
     if(route==='/api/locked-close'&&req.method==='POST'){
       if(!authentic(req.headers.authorization,challenge)||vault.isBusy()){json(res,403,{error:'Unlock operation active or unauthorized'});return;}
       await body(req);await shutdownReply(res,{closed:true});return;
@@ -189,9 +191,10 @@ async function main(){
     preferences.credentials_enable_service=false;preferences.profile={...preferences.profile,password_manager_enabled:false};
     ws.atomicWrite(preferencePath,JSON.stringify(preferences));
   }
-  const env=desktopPortableEnvironment(ws,process.env);env.TEMP=env.TMP=env.TMPDIR=ws.resolve('temp/browser-full');
+  const env=desktopPortableEnvironment(ws,process.env);
+  env.TEMP=env.TMP=env.TMPDIR=ws.resolve('temp/browser-full');
   const child=spawn(edge,[
-    '--user-data-dir='+ws.resolve(profile),'--disk-cache-dir='+ws.resolve(cache),
+    '--no-pings','--disable-domain-reliability','--user-data-dir='+ws.resolve(profile),'--disk-cache-dir='+ws.resolve(cache),
     '--disable-background-networking','--disable-background-mode','--disable-sync','--disable-component-update',
     '--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-features=Translate',
     '--no-first-run','--no-default-browser-check','--proxy-server='+origin,'--app='+origin+'/#'+grant

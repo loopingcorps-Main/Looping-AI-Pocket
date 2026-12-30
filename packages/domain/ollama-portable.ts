@@ -57,6 +57,7 @@ export function portableOllamaCandidates(workspace:Workspace,ownerApproved:boole
   return (['CPU','CUDA'] as const).map(backend=>({backend,version:pin.version,relativeExecutable:backend==='CPU'&&cpuInstalled?CPU_RUNTIME_DIRECTORY+'/'+pin.executable:relativeExecutable,installed:backend==='CPU'?(cpuInstalled||installed):installed,verified:false}));
 }
 export async function verifyPortableOllama(workspace:Workspace,signal:AbortSignal,backend?:BackendId):Promise<{directory:string;executable:string}>{
+  signal.throwIfAborted();
   if(process.platform==='darwin')return verifyMacOllama(workspace,signal);
   if(process.platform!=='win32'||process.arch!=='x64'||!PINNED_OLLAMA_FILES)throw new Error('Official portable Ollama archive has not been verified and staged');
   // A separately staged CPU-only subset contains no accelerator DLLs at all.
@@ -64,6 +65,7 @@ export async function verifyPortableOllama(workspace:Workspace,signal:AbortSigna
   const cpuOnly=backend==='CPU'&&fs.existsSync(workspace.resolve(CPU_RUNTIME_DIRECTORY,true));
   const relativeDirectory=cpuOnly?CPU_RUNTIME_DIRECTORY:pin.directory;
   const files:Readonly<Record<string,string>>=cpuOnly?cpuRuntimeFiles(PINNED_OLLAMA_FILES):PINNED_OLLAMA_FILES;
+  if(!fs.existsSync(workspace.resolve(relativeDirectory,true)))throw new Error('Missing portable Ollama runtime: '+relativeDirectory);
   const directory=workspace.resolve(relativeDirectory);
   const seen=new Set<string>();
   function inventory(relative:string){
@@ -133,10 +135,13 @@ export class PortableOllamaSupervisor implements OllamaSupervisor{
     const runtime=await verifyPortableOllama(this.workspace,signal,backend);this.verified.add(backend);
     const port=await allocateLoopbackPort();signal.throwIfAborted();
     const environment=portableOllamaEnvironment(this.workspace,runtime.directory,port,backend);
-    const logPath=this.workspace.resolve('logs/ollama/server.log',true);
+    this.workspace.resolve('logs/ollama/server.log',true);
     const record=spawnOwnedProcess(runtime.executable,['serve'],runtime.directory,environment,(closed,code,termination)=>{
-      // Retain bounded technical logs inside the workspace and never inherit a host fallback.
-        try{this.workspace.assertPresent();fs.writeFileSync(logPath,redactPortableOllamaLog(closed.log,this.workspace.root)+'\nExit: '+(code??termination??'unknown'));}catch{/* disconnected workspace */}
+      // Avoid persisting raw runner output, which may contain a prompt, path or document fragment.
+      try{
+        const outcome={version:pin.version,backend,exit:code,signal:termination,stopping:closed.stopping};
+        this.workspace.atomicWrite('logs/ollama/server.log',JSON.stringify(outcome)+'\n');
+      }catch{/* disconnected drive: never fall back to the host */}
     });
     this.record=record;
     const transport=new PersonalDevelopmentOllamaTransport(port,this.approved);

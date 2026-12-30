@@ -11,6 +11,9 @@ set "TMP=%TEMP%"
 set "TMPDIR=%TEMP%"
 set "NODE_OPTIONS="
 set "NODE_PATH="
+set "NODE_COMPILE_CACHE="
+set "NODE_V8_COVERAGE="
+set "SSLKEYLOGFILE="
 "%POCKET_NODE%" -e "try{process.exit(Object.values(require('node:os').networkInterfaces()).some(list=>list.some(address=>!address.internal))?1:0)}catch{process.exit(2)}"
 if errorlevel 1 goto connected
 echo No non-loopback network interface detected. Keep the network disconnected.

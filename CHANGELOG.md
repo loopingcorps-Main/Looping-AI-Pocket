@@ -1,5 +1,24 @@
 # Changes / Modifications
 
+## 0.5.5
+
+- Add explicitly saved encrypted project memory, shared only with ordinary conversations in the same project.
+- Add deterministic comparison of extracted PDF, DOCX, XLSX and supported UTF-8 text versions. The originals remain unchanged; extraction limits and warnings are shown.
+- Offline dictation remains pending an approved portable speech recogniser.
+
+## 0.5.4
+
+- Retain the normal chat window as the only active presentation; the floating companion is not enabled.
+- Keep the portable Node runtime, existing compatible browser and encrypted Personal data.
+
+## 0.5.5 / 0.5.4 — Français
+
+- Mémoire de projet chiffrée et enregistrée explicitement ; comparaison locale des versions de documents.
+- Retour à la fenêtre de conversation classique, sans avatar flottant.
+- Dictée hors ligne en attente de validation.
+
+Automated validation passed for the new features; real 0.5.5 USB and Mac activation are not yet tested.
+
 ## 0.5.3
 
 - Remember the last encrypted profile after password verification; keep named profile management available at login.

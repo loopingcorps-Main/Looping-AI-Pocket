@@ -10,6 +10,7 @@ import {desktopPortableEnvironment} from '../../packages/domain/portable-environ
 import {macRuntimeMount} from '../../packages/domain/ollama-portable';
 import {MAC_NODE_SHA256} from '../../packages/contracts/pinned-mac-runtime';
 import {acquireBrowserSession,type BrowserSessionLease} from '../../packages/domain/browser-session-lock';
+import {launchDisplayMode} from '../../packages/contracts/display-mode';
 
 const root=process.argv[2];if(!root||!path.isAbsolute(root)||!process.argv.includes('--owner-approved-personal-test'))throw new Error('Approved Personal USB required');
 const ws=new Workspace(root);if(ws.deploymentProfile!=='personal'||!ws.integrity())throw new Error('Invalid portable Personal workspace');
@@ -23,7 +24,7 @@ try{lease=acquireBrowserSession(ws);if(lease.recovered)console.log('Recovered an
 function spawnBrowser(launch:ManagedLaunch):ManagedProcess{
   if(ws.isProtectionEnabled()&&compareVersions(launch.slot.version,ws.hasPersonalProfiles()?'0.4.0':'0.3.0')<0)throw new Error('Encrypted USB requires a compatible Pocket version');
   const environment=desktopPortableEnvironment(ws,process.env);environment.POCKET_MANAGED_CHILD='1';environment.POCKET_MANAGED_RUN_ID=launch.runId;environment.POCKET_MANAGED_SLOT_ID=launch.slot.id;environment.POCKET_MANAGED_VERSION=launch.slot.version;
-  const child=spawn(node,[ws.resolve(launch.slot.entrypoint),root,'--owner-approved-personal-test'],{cwd:root,env:environment,windowsHide:true,shell:false,stdio:['ignore','inherit','inherit','ipc']});
+  const child=spawn(node,[ws.resolve(launch.slot.entrypoint),root,'--owner-approved-personal-test',...(launchDisplayMode(process.argv)==='workspace'?['--workspace']:[])],{cwd:root,env:environment,windowsHide:true,shell:false,stdio:['ignore','inherit','inherit','ipc']});
   let live=true;const closed=new Promise<{code:number|null;signal:string|null}>(resolve=>child.once('close',(code,signal)=>{live=false;try{lease.setChild(null);}catch{/* interrupted workspace */}resolve({code,signal});}));child.on('error',error=>console.error('Managed browser startup:',error.message));
   if(!child.pid)throw new Error('Verified browser child could not start');
   try{lease.setChild(child.pid);}catch(error){child.kill();throw error;}

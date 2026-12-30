@@ -35,11 +35,13 @@ test('approved Personal transport verifies owned local server version; authentic
   await dev.verifyServer(pin.version,signal);assert.deepEqual(await dev.request('/api/tags',undefined,signal),{models:[]});
   const authenticated=new AuthenticatedOllamaTransport(port,'a'.repeat(64));await assert.rejects(authenticated.verifyAuthentication(signal),/does not enforce/);
 });
-test('pinned supervisor requires owner approval and reports missing runtime without spawning',async t=>{
+test('pinned supervisor requires owner approval and reports missing runtime without spawning',{timeout:15000},async t=>{
   const ws=fixture(t);
   assert.deepEqual(portableOllamaCandidates(ws,false),[]);
   const supervisor=new PortableOllamaSupervisor(ws,true);assert.ok(supervisor.candidates().every(item=>!item.installed));
-  await assert.rejects(supervisor.start(AbortSignal.timeout(1000)),/not been verified|missing|ENOENT/i);
+  const expected=process.platform==='win32'&&process.arch==='x64'?/Missing portable Ollama runtime/:process.platform==='darwin'?/Mac runtime|ENOENT|Mac architecture/i:/not been verified and staged/;
+  await assert.rejects(supervisor.start(new AbortController().signal),expected);
+  assert.equal(supervisor.isAlive(),false);await supervisor.stop();assert.equal(supervisor.isAlive(),false);
   await assert.rejects(new PortableOllamaSupervisor(ws,false).start(AbortSignal.timeout(1000)),/approval/);
   const inst=fixture(t,'institutional');assert.deepEqual(portableOllamaCandidates(inst,true),[]);
 });

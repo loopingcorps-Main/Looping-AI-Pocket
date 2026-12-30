@@ -1,3 +1,4 @@
+import type {CompanionPreferences} from './companion.ts';
 import type { DeploymentProfile, Language } from './deployment.ts';
 import type { BackendAssessment, EngineAssessment, HardwareSnapshot, InferenceRecommendation, PerformanceProfile } from './hardware.ts';
 import type { InferenceAPI } from './inference.ts';
@@ -10,6 +11,7 @@ export const NAVIGATION = ['Home', 'AI Chat', 'Assistants', 'Agent Studio', 'Doc
 export type Section = typeof NAVIGATION[number] | 'Procedures' | 'Conciliation' | 'Drafts' | 'Journal' | 'Administration' | 'Maintenance' | 'Library';
 export type Theme = 'dark' | 'light';
 export interface Preferences {
+  companion?:CompanionPreferences;
   schemaVersion: 1;
   theme: Theme;
   diagnostics: boolean;
@@ -19,7 +21,7 @@ export interface Preferences {
   performanceProfile?: PerformanceProfile;
   nvidiaMonitoring?: boolean;
 }
-export type EditablePreferences = Pick<Preferences, 'theme' | 'diagnostics' | 'language' | 'performanceProfile' | 'nvidiaMonitoring'>;
+export type EditablePreferences = Pick<Preferences, 'theme' | 'diagnostics' | 'language' | 'performanceProfile' | 'nvidiaMonitoring' | 'companion'>;
 export interface Status {
   version: string;
   runtimeMode?: 'desktop'|'browser-test';

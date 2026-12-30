@@ -15,7 +15,7 @@ async function request(route:string,input:unknown,credential:string){
   if(!response.ok)throw new Error(data.error??'Local request failed');return data;
 }
 function localErrorText(error:unknown):string{return isSessionUnavailable(error)?tr('The local Pocket session stopped responding. Close this window and reopen Pocket from the USB.','La session locale de Pocket ne répond plus. Fermez cette fenêtre et relancez Pocket depuis la clé USB.'):String(error instanceof Error?error.message:error);}
-interface LaunchChallenge {challenge:string;setupRequired:boolean}
+interface LaunchChallenge {challenge:string;setupRequired:boolean;displayMode?:'companion'|'workspace'}
 interface ProfileChoice {id:string;name:string}
 interface ProfileChallenge {profileToken:string;profiles:ProfileChoice[];preferredProfileId?:string|null;manageProfiles?:boolean}
 function unlockScreen(launch:LaunchChallenge):Promise<ProfileChallenge>{
@@ -89,7 +89,11 @@ async function openPreferredProfile(launch:ProfileChallenge):Promise<string>{
   }
   return chooseProfile(launch);
 }
-const session=grant?request('session',{},grant).then(value=>unlockScreen(value as LaunchChallenge)).then(openPreferredProfile):Promise.reject(new Error('Open Pocket using the Personal USB launcher'));
+const session=grant?request('session',{},grant).then(value=>{
+  const launch=value as LaunchChallenge;
+  document.documentElement.dataset.pocketLaunchMode='workspace';
+  return unlockScreen(launch);
+}).then(openPreferredProfile):Promise.reject(new Error('Open Pocket using the Personal USB launcher'));
 async function invoke(channel:string,...args:unknown[]){return (await request('invoke',{channel,args},await session)).result;}
 function chooseFiles(accept:string,multiple:boolean):Promise<File[]>{
   return new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept=accept;input.multiple=multiple;input.hidden=true;document.body.append(input);const finish=()=>{const files=Array.from(input.files??[]);input.remove();resolve(files);};input.addEventListener('change',finish,{once:true});input.addEventListener('cancel',finish,{once:true});input.click();});
@@ -119,9 +123,9 @@ api.projects.dropFiles=async(project,chat,files)=>confirmFiles(files)?upload('do
 api.projects.openFolder=async()=>{const items=(await api.projects.list()).projects;const selected=await selectProject(items);return selected?invoke('pocket:projects-open',selected):null;};
 api.modelHub.importLocal=async()=>{const files=await chooseFiles('.gguf',true);return confirmFiles(files)?upload('models',files):api.modelHub.status();};
 api.updates.importLocal=async()=>{const files=await chooseFiles('.pocket-update',false);return confirmFiles(files)?upload('update',files):api.updates.status();};
-api.modelHub.authorizeOnline=async()=>window.confirm(tr('Allow public Hugging Face model searches and downloads for this session?','Autoriser la recherche et le téléchargement de modèles publics sur Hugging Face pour cette session ?'))?invoke('pocket:models-authorize'):api.modelHub.status();
-api.updates.authorizeOnline=async()=>window.confirm(tr('Allow GitHub update access for this session?','Autoriser la recherche de mises à jour GitHub pour cette session ?'))?invoke('pocket:updates-authorize'):api.updates.status();
-api.updates.download=async()=>{const status=await api.updates.status();return window.confirm(tr('Download the selected verified update package?','Télécharger le paquet de mise à jour sélectionné ?')+' '+(status.latestCompatibleVersion??''))?invoke('pocket:updates-download'):status;};
+api.modelHub.authorizeOnline=async()=>{throw new Error(tr('Offline only. Use a local file.','Hors ligne uniquement. Utilisez un fichier local.'));};
+api.updates.authorizeOnline=async()=>{throw new Error(tr('Offline only. Use a local file.','Hors ligne uniquement. Utilisez un fichier local.'));};
+api.updates.download=api.updates.authorizeOnline;
 api.updates.install=async()=>{const status=await api.updates.status();return window.confirm(tr('Install the verified browser update and restart Pocket? Your USB data is preserved.','Installer la mise à jour navigateur vérifiée et redémarrer Pocket ? Les données USB sont conservées.')+' '+(status.stagedVersion??''))?invoke('pocket:updates-install'):status;};
 api.updates.restore=async()=>{const status=await api.updates.status();return window.confirm(tr('Restore the verified previous browser version and restart Pocket?','Restaurer la version navigateur précédente vérifiée et redémarrer Pocket ?')+' '+(status.previousVersion??''))?invoke('pocket:updates-restore'):status;};
 api.modelHub.remove=async id=>{const model=(await api.modelHub.status()).installed.find(item=>item.id===id);return model&&window.confirm(tr('Permanently remove this model from the USB?','Supprimer définitivement ce modèle de la clé USB ?')+'\n'+model.name)?invoke('pocket:models-remove',id):api.modelHub.status();};

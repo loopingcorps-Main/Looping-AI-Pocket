@@ -1,6 +1,5 @@
 import React,{useEffect,useState} from 'react';
 import type {Language} from '../../../packages/contracts/deployment';
-import {UPDATE_REPOSITORY} from '../../../packages/contracts/updates';
 import type {UpdateStatus} from '../../../packages/contracts/updates';
 import {translate} from '../../../packages/contracts/localization';
 
@@ -23,15 +22,13 @@ export function SoftwareUpdates({language,institutional}:{language:Language;inst
   const busy=status?.phase==='checking'||status?.phase==='downloading'||status?.phase==='installing'||status?.phase==='restoring';
   const bytes=(value:number|null)=>value===null?t('Unavailable'):new Intl.NumberFormat(language,{maximumFractionDigits:2}).format(value/1024**2)+' MiB';
   return <section className="pane software-updates">
-    <div className="update-heading"><div><h2>{t('Software Updates')}</h2><p>{t('Manual update checks for your portable application.')}</p></div><span className="badge">{t('Development validation')}</span></div>
+    <div className="update-heading"><div><h2>{t('Software Updates')}</h2><p>{t('Offline updates only')}</p></div><span className="badge">{t('Development validation')}</span></div>
     <div className="update-versions"><div><small>{t('Installed version')}</small><strong>{status?.currentVersion??t('Unavailable')}</strong></div><div><small>{t('Latest compatible release candidate')}</small><strong>{status?.latestCompatibleVersion??t('Unavailable')}</strong></div><div><small>{t('Previous managed version')}</small><strong>{status?.previousVersion??t('Unavailable')}</strong></div></div>
     {status?.lastResult&&<p role="status">{t('Last managed update result')} · {status.lastResult}</p>}
-    {institutional?<div className="update-policy"><strong>{t('Offline updates only')}</strong><p>{t('Institutional update import requires an authenticated, approved administrator and a verified offline package.')}</p></div>:<div className="update-policy"><strong>{t('Approved GitHub repository')}</strong><p>{UPDATE_REPOSITORY}</p><p>{t(status?.onlineAuthorized?'Online update access authorized for this session.':'Online checks require your explicit approval.')}</p></div>}
+    {institutional?<div className="update-policy"><strong>{t('Offline updates only')}</strong><p>{t('Institutional update import requires an authenticated, approved administrator and a verified offline package.')}</p></div>:null}
     <div className="update-actions">
-      {!institutional&&<><button className="secondary" disabled={requestPending||busy||status?.onlineAuthorized!==false} onClick={()=>void action(()=>api.authorizeOnline())}>{t('Allow online access')}</button>{status?.onlineAuthorized&&<button className="secondary" onClick={()=>void action(()=>api.revokeOnline())}>{t('Turn off online access')}</button>}<button className="primary" disabled={requestPending||!status?.canCheck} onClick={()=>void action(()=>api.check())}>{t('Check for updates')}</button></>}
       {institutional&&<button className="primary" disabled={requestPending||!status?.canImportOffline} onClick={()=>void action(()=>api.importOffline())}>{t('Import approved offline package')}</button>}
       {!institutional&&<button className="secondary" disabled={requestPending||busy||!status?.canImportLocal} onClick={()=>void action(()=>api.importLocal())}>{t('Import verified local update package')}</button>}
-      {!institutional&&<button className="secondary" disabled={requestPending||!status?.canDownload} onClick={()=>void action(()=>api.download())}>{t('Download update')}</button>}
       <button className="secondary" disabled={requestPending||!status?.canInstall} onClick={()=>void action(()=>api.install())}>{t('Install verified update')}{status?.stagedVersion?' · '+status.stagedVersion:''}</button>
       <button className="secondary" disabled={requestPending||!status?.canRestore} onClick={()=>void action(()=>api.restore())}>{t('Restore previous version')}</button>
       {(status?.phase==='checking'||status?.phase==='downloading')&&<button className="secondary" onClick={()=>void action(()=>api.cancel())}>{t('Cancel')}</button>}

@@ -86,8 +86,8 @@ test('AI form review creates a separate scoped conversation, cites selected sour
 test('conversation send, retry, regeneration, context history and engine provenance use controlled engine output only',async t=>{
   const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
   const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);
-  let state=await service.send(id,'First turn');assert.equal(conversation(state,id).messages.length,2);assert.equal(conversation(state,id).messages.at(-1).engine,'llama.cpp');
-  engine.setMode('failed');state=await service.send(id,'Second turn');assert.equal(conversation(state,id).messages.length,3);assert.match(JSON.stringify(engine.requests[1]),/Controlled test response 1/);
+  let state=await service.send(id,'First turn');assert.equal(store.activity.snapshot().reaction,'complete');assert.equal(conversation(state,id).messages.length,2);assert.equal(conversation(state,id).messages.at(-1).engine,'llama.cpp');
+  engine.setMode('failed');state=await service.send(id,'Second turn');assert.equal(store.activity.snapshot().reaction,'error');assert.equal(conversation(state,id).messages.length,3);assert.match(JSON.stringify(engine.requests[1]),/Controlled test response 1/);
   engine.setMode('complete');state=await service.retry(id,'retry');assert.equal(conversation(state,id).messages.length,4);assert.equal(conversation(state,id).messages.filter(m=>m.text==='Second turn').length,1);
   const old=conversation(state,id).messages.at(-1).id;
   state=await service.retry(id,'regenerate');const updated=conversation(state,id);

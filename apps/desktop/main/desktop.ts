@@ -163,6 +163,7 @@ function save(input: unknown, setup: boolean): Status {
   const preferences: Preferences = { ...config.preferences, theme: value.theme, diagnostics: value.diagnostics,
     language: value.language ?? config.preferences.language ?? deployment.defaultLanguage, setupComplete: setup || config.preferences.setupComplete,
     performanceProfile: value.performanceProfile ?? config.preferences.performanceProfile ?? 'automatic',
+    ...(deploymentProfile==='personal'&&value.companion?{companion:value.companion}:{}),
     nvidiaMonitoring: deploymentProfile === 'personal' && (value.nvidiaMonitoring ?? config.preferences.nvidiaMonitoring ?? true) };
   saveConfig(workspace, preferences);
   config = { preferences, recovery: null };
@@ -252,10 +253,7 @@ else {
     ipcMain.handle('pocket:updates-status',event=>{authorizeUpdate(event);return {...updates.status(),canImportOffline:updates.canImportOffline(institutionalUpdateContext)};});
     ipcMain.handle('pocket:updates-authorize',async event=>{
       authorizeUpdate(event);
-      if(deploymentProfile!=='personal')throw new Error('Institutional updates are permanently offline');
-      const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);
-      const approval=await dialog.showMessageBox(window!,{type:'question',title:t('Software Updates'),message:t('Allow GitHub update access for this session?'),detail:'loopingcorps-Main/Looping-AI-Pocket',buttons:[t('Cancel'),t('Allow online access')],defaultId:0,cancelId:0});
-      authorizeUpdate(event);return approval.response===1?updates.authorizeOnline():updates.status();
+      throw new Error('Pocket is offline / Pocket fonctionne hors ligne');
     });
     ipcMain.handle('pocket:updates-revoke',event=>{authorizeUpdate(event);return updates.revokeOnline();});
     ipcMain.handle('pocket:updates-check',event=>{authorizeUpdate(event);return updates.check();});
@@ -289,9 +287,7 @@ else {
     ipcMain.handle('pocket:models-status',event=>{authorizeUpdate(event);return modelHub.status();});
     ipcMain.handle('pocket:models-authorize',async event=>{
       authorizeInference(event);
-      const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);
-      const result=await dialog.showMessageBox(window!,{type:'question',title:t('AI Models'),message:t('Allow public Hugging Face model searches and downloads for this session?'),detail:'huggingface.co',buttons:[t('Cancel'),t('Allow online access')],defaultId:0,cancelId:0});
-      authorizeInference(event);return result.response===1?modelHub.authorizeOnline():modelHub.status();
+      throw new Error('Pocket is offline / Pocket fonctionne hors ligne');
     });
     ipcMain.handle('pocket:models-revoke',event=>{authorizeInference(event);return modelHub.revokeOnline();});
     ipcMain.handle('pocket:models-search',(event,query)=>{authorizeInference(event);return modelHub.search(query);});
@@ -324,7 +320,8 @@ else {
     ipcMain.handle('pocket:projects-create',(event,name,id)=>{authorizeWorkflowIdle(event);return projects.createProject(name,id);});
     ipcMain.handle('pocket:chats-create',(event,id)=>{authorizeWorkflowIdle(event);return projects.createConversation(id);});
     ipcMain.handle('pocket:projects-delete',(event,id)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy()||inference.isBusy())throw new Error('Finish the active local task before deleting a project');return workflows.deleteProject(id);});
-    ipcMain.handle('pocket:project-settings',(event,id,instructions,model)=>{authorizeWorkflowIdle(event);return projects.projectSettings(id,instructions,model);});
+    ipcMain.handle('pocket:project-settings',(event,id,instructions,model,memory)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.projectSettings(id,instructions,model,memory);});
+    ipcMain.handle('pocket:versions-compare',(event,id,before,after)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy()||inference.isBusy())throw new Error('Another local task is active');return projects.compareVersions(id,before,after);});
     ipcMain.handle('pocket:chats-delete',(event,chat)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy()||inference.isBusy())throw new Error('Finish the active local task before deleting a conversation');return workflows.deleteConversation(chat);});
     ipcMain.handle('pocket:projects-open',async event=>{
       authorizeInference(event);
@@ -358,6 +355,7 @@ else {
     ipcMain.handle('pocket:spreadsheet-inspect',(event,project,file)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.inspectSpreadsheet(project,file);});
     ipcMain.handle('pocket:report-create',(event,chat,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.createReport(chat,input);});
     ipcMain.handle('pocket:project-export',(event,project,file,approved)=>{authorizeWorkflowIdle(event);return projects.exportProjectFile(project,file,approved);});
+    ipcMain.handle('pocket:report-review',(event,chat,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.reviewReport(chat,input);});
     ipcMain.handle('pocket:generated-preview',(event,project,file)=>{authorizeWorkflowIdle(event);return projects.previewGenerated(project,file);});
     ipcMain.handle('pocket:project-instructions',(event,id,text)=>{authorizeWorkflowIdle(event);return projects.projectInstructions(id,text);});
     ipcMain.handle('pocket:workflows-list',(event,chat)=>{authorizeInference(event);return workflows.list(chat);});
@@ -365,7 +363,7 @@ else {
     ipcMain.handle('pocket:workflows-run',(event,id)=>{authorizeInference(event);if(conversationService.isBusy())throw new Error('A chat request is running');return workflows.run(id);});
     ipcMain.handle('pocket:workflows-approve',(event,id)=>{authorizeWorkflowIdle(event);return workflows.approve(id);});
     ipcMain.handle('pocket:workflows-cancel',(event,id)=>{authorizeInference(event);return workflows.cancel(id);});
-    ipcMain.handle('pocket:inference-status', event => { authorizeInference(event); return inference.status(); });
+    ipcMain.handle('pocket:inference-status', event => { authorizeInference(event); return {...inference.status(),companion:projects.activity.snapshot()}; });
     ipcMain.handle('pocket:inference-scan', event => { authorizeWorkflowIdle(event); return inference.scan(); });
     ipcMain.handle('pocket:inference-load', async (event, modelId: unknown, backend: unknown, engine:unknown='llama.cpp') => {
       authorizeWorkflowIdle(event);

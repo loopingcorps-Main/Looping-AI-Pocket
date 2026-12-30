@@ -187,7 +187,7 @@ test('approved institutional administrator can import offline digest-pinned synt
 });
 test('external download client rejects unexpected redirects',async()=>{
   const original=globalThis.fetch;globalThis.fetch=async()=>new Response(null,{status:302,headers:{location:'https://evil.example/model'}});
-  try{const model=parseRepository(metadata(gguf()),repo)[0];await assert.rejects(new HuggingFaceTransport().open(model,model.files[0],0,AbortSignal.timeout(1000)),/Unapproved/);}
+  try{const model=parseRepository(metadata(gguf()),repo)[0];await assert.rejects(new HuggingFaceTransport((...args)=>globalThis.fetch(...args)).open(model,model.files[0],0,AbortSignal.timeout(1000)),/Unapproved/);}
   finally{globalThis.fetch=original;}
 });
 test('new model manager labels have French translations',()=>{for(const label of ['Recommended models','Search Hugging Face','Import local GGUF','Model name or Hugging Face URL','Manage models','Inference blocked'])assert.notEqual(translate('fr',label),label);});

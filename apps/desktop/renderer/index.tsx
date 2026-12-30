@@ -122,6 +122,7 @@ function App() {
     let live=true;
     window.pocket.status().then(s=>{
       if(!live||phaseRef.current!=='running')return;
+
       setStatus(s);setTheme(s.preferences.theme);setDiagnostics(s.preferences.diagnostics);
       setPerformanceProfile(s.preferences.performanceProfile??'automatic');setNvidiaMonitoring(s.preferences.nvidiaMonitoring!==false);
       setLanguage(s.preferences.language??DEPLOYMENT_PROFILES[s.deploymentProfile].defaultLanguage);
@@ -134,7 +135,7 @@ function App() {
   async function save(setup:boolean) {
     setBusy(true);setError('');
     try {
-      const preferences={theme,diagnostics,language,performanceProfile,nvidiaMonitoring};
+      const preferences={theme,diagnostics,language,performanceProfile,nvidiaMonitoring,...(status?.deploymentProfile==='personal'&&status.preferences.companion?{companion:status.preferences.companion}:{})};
       const next=await (setup?window.pocket.initialize(preferences):window.pocket.preferences(preferences));
       setStatus(next);if(setup)setStep(5);
     } catch(e){setError(String(e));} finally{setBusy(false);}

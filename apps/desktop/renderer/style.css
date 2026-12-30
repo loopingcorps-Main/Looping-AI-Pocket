@@ -84,3 +84,10 @@ html[data-theme=light] .chat-shell{background:radial-gradient(ellipse at 83% 0,#
 .pocket-unlock form .unlock-manage-choice{flex-direction:row;align-items:center;gap:10px;font-size:14px}.unlock-manage-choice input{width:18px;height:18px;accent-color:var(--accent,#8b71d9);margin:0}
 
 .shutdown-view{display:grid;place-items:center;min-height:100vh;padding:24px;background:radial-gradient(ellipse at top,#332b5d55,transparent 65%),radial-gradient(ellipse at bottom,#0d596344,transparent 65%)}.shutdown-card{max-width:520px;text-align:center;padding:40px;display:flex;flex-direction:column;align-items:center;gap:16px}.shutdown-card .logo{width:64px;height:64px}.shutdown-card h1{font-size:29px;margin:6px 0}.shutdown-card p{margin:0}
+
+.review-text{display:block;width:100%;box-sizing:border-box;min-height:12rem;resize:vertical;padding:12px;border:1px solid currentColor;border-radius:10px;background:transparent;color:inherit;font:inherit;line-height:1.45}
+
+/* Local, deterministic document version comparison. */
+.version-comparison{display:flex;flex-direction:column;gap:12px}.version-counts{display:flex;flex-wrap:wrap;gap:8px}.version-count{padding:5px 9px;border:1px solid currentColor;border-radius:6px;font-size:.85rem}.version-count.added{color:#16864e}.version-count.removed{color:#c54848}.version-count.changed{color:#b47b24}.version-count.unchanged{opacity:.8}.version-diff{max-height:48vh;overflow:auto;display:grid;gap:9px}.version-change{border:1px solid #71819766;border-radius:8px;overflow:hidden}.version-kind{padding:6px 10px;font-weight:600;background:#71819722}.version-lines{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.version-lines>div{min-width:0;padding:9px}.version-before{background:#d8505018;border-left:3px solid #c54848}.version-after{background:#25a66a18;border-left:3px solid #16864e}.version-lines pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font:inherit}.version-lines small{opacity:.8}.version-result{display:grid;gap:9px}
+
+.chat-modal.version-modal{width:min(900px,94vw)}@media(max-width:600px){.version-lines{grid-template-columns:1fr}}

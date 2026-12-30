@@ -58,20 +58,22 @@ export class BrowserPersonalServices {
     this.workflows=new WorkflowService(workspace,this.projects,this.conversations,chat=>this.conversations.modelReady(chat));
     this.updates=new UpdateManager(workspace,this.version,target);
     this.cleanup=new PrivacyCleanupManager(workspace,()=>!this.closing&&!this.importing&&!this.workflows.isRunning()&&!this.conversations.isBusy()&&!this.parser.isBusy()&&!this.inference.isBusy()&&this.inference.status().state==='stopped'&&!this.hub.isBusy()&&!this.updates.isBusy());
+    // Do not retain any legacy online grant, even after the host reconnects.
+    const offline=():never=>{throw new Error('Pocket is offline / Pocket fonctionne hors ligne');};
     const guard=(method:Method):Method=>(...args)=>{this.allowed();return method(...args);};
     const idle=(method:Method):Method=>(...args)=>{this.allowed();if(this.workflows.isRunning()||this.importing)throw new Error('Another local task is active');return method(...args);};
     const stopped=()=>{if(!['stopped','error'].includes(this.inference.status().state))throw new Error('Unload the engine first');};
     this.methods={
       'status':()=>this.status(),'initialize':input=>this.save(input,true),'preferences':input=>this.save(input,false),
       'models-status':guard(()=>this.hub.status()),'models-refresh':guard((verifyContent=true)=>this.hub.refresh(verifyContent)),
-      'models-authorize':guard(()=>this.hub.authorizeOnline()),'models-revoke':guard(()=>this.hub.revokeOnline()),
+      'models-authorize':guard(offline),'models-revoke':guard(()=>this.hub.revokeOnline()),
       'models-search':guard(query=>this.hub.search(query)),'models-inspect':guard(repo=>this.hub.inspect(repo)),
       'models-download':guard(id=>this.hub.download(id)),'models-pause':guard(id=>this.hub.pause(id)),
       'models-resume':guard(id=>this.hub.resume(id)),'models-cancel':guard(id=>this.hub.cancel(id)),
       'models-remove':idle(async id=>{stopped();const result=this.hub.remove(id,this.inference.status().activeModel?.id??null);await this.inference.scan();return result;}),
       'models-select':idle(async id=>{const result=await this.hub.select(id);await this.inference.scan();return result;}),
       'models-configure':idle((id,context,temperature)=>{stopped();return this.hub.configure(id,context,temperature);}),
-      'updates-status':guard(()=>{const status=this.updates.status();return {...status,canRestore:status.canRestore&&!!status.previousVersion&&compareVersions(status.previousVersion,'0.4.0')>=0};}),'updates-authorize':guard(()=>this.updates.authorizeOnline()),'updates-revoke':guard(()=>this.updates.revokeOnline()),
+      'updates-status':guard(()=>{const status=this.updates.status();return {...status,canRestore:status.canRestore&&!!status.previousVersion&&compareVersions(status.previousVersion,'0.4.0')>=0};}),'updates-authorize':guard(offline),'updates-revoke':guard(()=>this.updates.revokeOnline()),
       'updates-check':guard(()=>this.updates.check()),'updates-download':guard(()=>this.updates.download()),'updates-cancel':guard(()=>this.updates.cancel()),
       'updates-install':guard(()=>{throw new Error('Native verified application restart is unavailable in browser testing mode');}),
       'updates-restore':guard(()=>{throw new Error('Native previous-version activation is unavailable in browser testing mode');}),
@@ -82,7 +84,8 @@ export class BrowserPersonalServices {
       'projects-list':guard(()=>this.projects.list()),'projects-create':idle((name,id)=>this.projects.createProject(name,id)),
       'chats-create':idle(id=>this.projects.createConversation(id)),
       'projects-delete':idle(id=>{if(this.parser.isBusy()||this.inference.isBusy())throw new Error('Finish the active local task before deleting a project');return this.workflows.deleteProject(id);}),
-      'project-settings':idle((id,instructions,model)=>this.projects.projectSettings(id,instructions,model)),
+      'project-settings':idle((id,instructions,model,memory)=>{if(this.conversations.isBusy()||this.parser.isBusy())throw new Error('Another local task is active');return this.projects.projectSettings(id,instructions,model,memory);}),
+      'versions-compare':idle((id,before,after)=>{if(this.conversations.isBusy()||this.parser.isBusy()||this.inference.isBusy())throw new Error('Another local task is active');return this.projects.compareVersions(id,before,after);}),
       'chats-delete':idle(chat=>{if(this.parser.isBusy()||this.inference.isBusy())throw new Error('Finish the active local task before deleting a conversation');return this.workflows.deleteConversation(chat);}),
       'projects-open':guard(id=>{const project=this.projects.list().projects.find(item=>item.id===id);return project?this.projects.openFolder(workspace.resolve(project.folder)):null;}),
       'attachment-existing':idle((chat,file)=>this.projects.attachExisting(chat,file)),'attachment-remove':idle((chat,file)=>this.projects.removeAttachment(chat,file)),
@@ -95,12 +98,13 @@ export class BrowserPersonalServices {
       'documents-inspect':idle(chat=>this.projects.inspectDocuments(chat)),'word-save':idle((chat,message)=>this.projects.saveWordDraft(chat,message)),
       'spreadsheet-inspect':idle((project,file)=>{if(this.conversations.isBusy()||this.parser.isBusy())throw new Error('Another local task is active');return this.projects.inspectSpreadsheet(project,file);}),
       'report-create':idle((chat,input)=>{if(this.conversations.isBusy()||this.parser.isBusy())throw new Error('Another local task is active');return this.projects.createReport(chat,input);}),
+      'report-review':idle((chat,input)=>{if(this.parser.isBusy()||this.conversations.isBusy())throw new Error('Another local task is active');return this.projects.reviewReport(chat,input);}),
       'generated-preview':idle((project,file)=>this.projects.previewGenerated(project,file)),
       'project-export':idle((project,file,approved)=>this.projects.exportProjectFile(project,file,approved)),
       'workflows-list':guard(chat=>this.workflows.list(chat)),'workflows-prepare':idle((chat,recipe,instruction)=>this.workflows.prepare(chat,recipe,instruction)),
       'workflows-run':guard(id=>{if(this.conversations.isBusy())throw new Error('A chat request is running');return this.workflows.run(id);}),
       'workflows-approve':idle(id=>this.workflows.approve(id)),'workflows-cancel':guard(id=>this.workflows.cancel(id)),
-      'inference-status':guard(()=>this.inference.status()),'inference-scan':idle(()=>this.inference.scan()),
+      'inference-status':guard(()=>({...this.inference.status(),companion:this.projects.activity.snapshot()})),'inference-scan':idle(()=>this.inference.scan()),
       'inference-load':idle(async(id,backend,selection='automatic')=>{
         if(typeof id!=='string'||id.length>512||!['CPU','CUDA','Vulkan','Metal'].includes(backend)||!['automatic','llama.cpp','llamafile','ollama'].includes(selection))throw new Error('Invalid inference selection');
         const result=await this.inference.load(id,backend as BackendId,this.status().hardware,this.config.preferences.performanceProfile??'automatic',this.hub.expectedDigest(id),this.hub.configuration(id),selection as EngineSelection);this.hub.recordLoadVerification(result);return result;
@@ -123,7 +127,7 @@ export class BrowserPersonalServices {
     if(this.closing||this.cleanup.isRunning()||this.configError)throw new Error(this.configError??'Preferences unavailable');
     if(!setup&&!this.config.preferences.setupComplete)throw new Error('Complete setup first');const value=parseSettings(input);
     if(setup)this.workspace.initialize();
-    const preferences:Preferences={...this.config.preferences,theme:value.theme,diagnostics:value.diagnostics,language:value.language??this.config.preferences.language??'en',performanceProfile:value.performanceProfile??this.config.preferences.performanceProfile??'automatic',nvidiaMonitoring:value.nvidiaMonitoring??this.config.preferences.nvidiaMonitoring??true,setupComplete:setup||this.config.preferences.setupComplete};
+    const preferences:Preferences={...this.config.preferences,...(value.companion?{companion:value.companion}:{}),theme:value.theme,diagnostics:value.diagnostics,language:value.language??this.config.preferences.language??'en',performanceProfile:value.performanceProfile??this.config.preferences.performanceProfile??'automatic',nvidiaMonitoring:value.nvidiaMonitoring??this.config.preferences.nvidiaMonitoring??true,setupComplete:setup||this.config.preferences.setupComplete};
     saveConfig(this.workspace,preferences);this.config={preferences,recovery:null};logEvent(this.workspace,preferences.diagnostics,setup?'workspace_initialized':'preferences_updated');return this.status();
   }
   async invoke(channel:unknown,args:unknown):Promise<unknown>{

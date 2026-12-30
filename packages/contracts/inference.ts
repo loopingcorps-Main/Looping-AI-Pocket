@@ -1,3 +1,4 @@
+import type {ActivitySnapshot} from './companion.ts';
 import type { BackendId, PerformanceProfile } from './hardware.ts';
 export type EngineId='llama.cpp'|'llamafile'|'ollama';
 export type EngineSelection='automatic'|EngineId;
@@ -48,6 +49,7 @@ export interface InferenceTimings {
   tokensPerSecond: number | null;
 }
 export interface InferenceStatus {
+  companion?:ActivitySnapshot;
   engine?:EngineId;
   apiProtection?:'authenticated'|'personal-loopback';
   engines?:EngineCapability[];

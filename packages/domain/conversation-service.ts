@@ -45,6 +45,14 @@ export class ConversationService {
     try{return await this.generate(conversationId,mode);}finally{this.busy=false;}
   }
   private async generate(conversationId:unknown,mode:'send'|'retry'|'regenerate',workflow?:{id:string;documents:AttachmentAnalysis;signal:AbortSignal;translation?:boolean}):Promise<ChatSnapshot>{
+    const finish=this.projects.activity.begin('request');
+    try{
+      return await this.generateReply(conversationId,mode,workflow,finish);
+    }catch(error){
+      finish(workflow?.signal.aborted||error instanceof Error&&error.name==='AbortError'?'cancelled':'error');throw error;
+    }finally{finish();}
+  }
+  private async generateReply(conversationId:unknown,mode:'send'|'retry'|'regenerate',workflow:{id:string;documents:AttachmentAnalysis;signal:AbortSignal;translation?:boolean}|undefined,finish:ReturnType<ProjectStore['activity']['begin']>):Promise<ChatSnapshot>{
     if(typeof conversationId!=='string')throw new Error('Invalid conversation');
     const state=this.available(conversationId);
     if(!state?.activeModel||!state.settings||!state.engine)throw new Error('Load a verified local model before generating a response');
@@ -68,8 +76,9 @@ export class ConversationService {
       const reviewed=reviewCitations(result.response,context.sources,workflow?.translation);
       const checked=context.formCheck?presentFormCheck(reviewed.text,context.formFields,context.formLanguage):{text:reviewed.text,warnings:[]};
       const saved=this.projects.saveGeneratedResponse(conversationId,context.anchor,context.replace,checked.text,state.engine,state.activeModel.id,context.sources,[...context.documentWarnings,...reviewed.warnings,...checked.warnings],workflow?.id);
-      this.validated?.(result);return saved;
+      this.validated?.(result);finish('complete');return saved;
     }
+    finish(result.generation==='cancelled'||this.closing()?'cancelled':'error');
     return this.projects.list();
   }
 }

@@ -81,20 +81,22 @@ async function boundedJson(response:Response):Promise<unknown>{
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 export class HuggingFaceTransport implements HubTransport{
+  private readonly request:typeof fetch;
+  constructor(request:typeof fetch=async()=>{throw new Error('Offline / Hors ligne');}){this.request=request;}
   async search(query:string,signal:AbortSignal):Promise<unknown>{
     const url=new URL(HOST+'/api/models');url.searchParams.set('search',query);url.searchParams.set('filter','gguf');url.searchParams.set('limit','30');
-    return boundedJson(await fetch(url,{signal,redirect:'error',credentials:'omit'}));
+    return boundedJson(await this.request(url,{signal,redirect:'error',credentials:'omit'}));
   }
   async inspect(repo:string,signal:AbortSignal,revision?:string|null):Promise<unknown>{
     if(revision&&revision!=='main'&&!REV.test(revision))throw new Error('Invalid model revision');
     const url=HOST+'/api/models/'+repositoryId(repo)+(revision?'/revision/'+revision:'')+'?blobs=true';
-    return boundedJson(await fetch(url,{signal,redirect:'error',credentials:'omit'}));
+    return boundedJson(await this.request(url,{signal,redirect:'error',credentials:'omit'}));
   }
   async open(model:HubModel,file:HubFile,offset:number,signal:AbortSignal):Promise<Response>{
     if(!REV.test(model.revision)||!safeFile(file.path))throw new Error('Invalid pinned model file');
     let url=new URL(HOST+'/'+repositoryId(model.repository)+'/resolve/'+model.revision+'/'+file.path.split('/').map(encodeURIComponent).join('/'));
     for(let i=0;i<5;i++){
-      const response=await fetch(url,{signal,redirect:'manual',credentials:'omit',headers:{'Accept-Encoding':'identity',...(offset?{Range:'bytes='+offset+'-'}:{})}});
+      const response=await this.request(url,{signal,redirect:'manual',credentials:'omit',headers:{'Accept-Encoding':'identity',...(offset?{Range:'bytes='+offset+'-'}:{})}});
       if(response.status<300||response.status>=400||response.status===304)return response;
       const next=response.headers.get('location');await response.body?.cancel();
       if(!next)throw new Error('Missing model asset redirect');

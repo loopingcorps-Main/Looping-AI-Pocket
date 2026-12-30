@@ -4,11 +4,15 @@ import {collectExcerpts,extractOffice,readSpreadsheetWorkbook} from './document-
 import {generatePdfReport} from './pdf-report.ts';
 import type {DocumentExcerpt} from '../contracts/documents.ts';
 
+// This isolated worker consumes only supplied bytes, including fonts and CMaps.
+Object.defineProperty(globalThis,'fetch',{value:async()=>{throw new Error('Offline document worker');}});
+Object.defineProperty(globalThis,'WebSocket',{value:undefined});
+
 async function extract(){
   const {bytes,kind,pdfAssets,title,content}=workerData as {bytes:Uint8Array;kind:string;pdfAssets?:Uint8Array;title?:string;content?:string};
   if(kind==='generate-pdf'){
     if(typeof title!=='string'||typeof content!=='string')throw new Error('PDF generation inputs missing');
-    return generatePdfReport(title,content);
+    return generatePdfReport(title,content,workerData.approvedReview===true);
   }
   if(!(bytes instanceof Uint8Array)||bytes.length>32*1024*1024)throw new Error('Document exceeds parser limit');
   if(kind==='xlsx-table')return readSpreadsheetWorkbook(bytes);
@@ -33,18 +37,31 @@ async function extract(){
   try{
     const doc=await task.promise;
     const excerpts:DocumentExcerpt[]=[];
-    let chars=0;
+    const gaps:string[]=[];
+    let chars=0,examined=0;
     for(let page=1;page<=Math.min(doc.numPages,120);page++){
-      const item=await doc.getPage(page);
+      let item:Awaited<ReturnType<typeof doc.getPage>>|undefined;
+      examined=page;
       try{
+        item=await doc.getPage(page);
         const content=await item.getTextContent();
         const text=content.items.map(value=>'str' in value?value.str+(value.hasEOL?'\n':' '):'').join('');
+        if(!text.trim()){gaps.push('Page '+page+': unverified, no readable text layer / non vérifiée, aucun texte lisible.');continue;}
         excerpts.push({locator:'Page '+page,text});chars+=text.length;
         if(chars>100_000)break;
-      }finally{item.cleanup();}
+      }catch{gaps.push('Page '+page+': unverified, extraction failed / non vérifiée, échec de lecture.');}
+      finally{item?.cleanup();}
     }
     const result=collectExcerpts(excerpts,['Text layer only; scanned pages require OCR.']);
-    result.truncated ||= doc.numPages>excerpts.length;
+    const retained=new Map<number,number>();
+    for(const excerpt of result.excerpts){
+      const page=Number(/^Page (\d+)/.exec(excerpt.locator)?.[1]);
+      retained.set(page,(retained.get(page)??0)+excerpt.text.length);
+    }
+    for(const excerpt of excerpts)if((retained.get(Number(excerpt.locator.slice(5)))??0)<excerpt.text.trim().length)gaps.push(excerpt.locator+': unverified, extraction limit / non vérifiée, limite atteinte.');
+    for(let page=examined+1;page<=Math.min(doc.numPages,500);page++)gaps.push('Page '+page+': unprocessed / non traitée.');
+    if(doc.numPages>500)gaps.push('Pages 501–'+doc.numPages+': unprocessed / non traitées.');
+    result.warnings.push(...gaps);result.truncated ||= doc.numPages>examined;
     if(!result.excerpts.length)result.warnings.push('No readable text layer was found.');
     return result;
   }finally{await task.destroy();}

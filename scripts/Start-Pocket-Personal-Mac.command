@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eu
+umask 077
+unset NODE_OPTIONS NODE_PATH NODE_V8_COVERAGE NODE_COMPILE_CACHE SSLKEYLOGFILE CHROME_LOG_FILE CHROME_USER_DATA_DIR
 ROOT="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+case "${1:-}" in ''|--workspace) ;; *) echo 'Unknown display option.'; exit 1 ;; esac
 if [ "$(uname -s)" != Darwin ]; then echo 'This launcher requires macOS.'; exit 1; fi
 case "$(uname -m)" in
   arm64) ARCH=arm64; NODE_ARCHIVE_SHA=a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14; NODE_SHA=83f766c7d54f39f0f8f99bf6ae4364c1db505399c2fb270155d3d975d2789c37 ;;
@@ -14,6 +17,9 @@ MOUNT="$RUNTIME/mac-mount-$ARCH"
 BOOTSTRAP="$RUNTIME/browser-full/bootstrap.cjs"
 if [ ! -f "$ROOT/pocket.manifest.json" ] || [ ! -f "$BOOTSTRAP" ]; then echo 'Portable workspace or browser bootstrap missing.'; exit 1; fi
 if [ ! -x '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' ] && [ ! -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' ]; then echo 'Pocket requires an existing Microsoft Edge or Google Chrome browser on this Mac.'; exit 1; fi
+for ITEM in "$RUNTIME" "$ARCHIVES" "$IMAGE" "$MOUNT" "$ROOT/temp" "$ROOT/temp/browser-full" "$RUNTIME/browser-full" "$BOOTSTRAP"; do
+  if [ -L "$ITEM" ]; then echo 'Linked portable paths are not permitted.'; exit 1; fi
+done
 mkdir -p "$MOUNT" "$ROOT/temp/browser-full"
 export TMPDIR="$ROOT/temp/browser-full" TEMP="$ROOT/temp/browser-full" TMP="$ROOT/temp/browser-full"
 if [ "$(df -P "$MOUNT" | tail -1 | awk '{print $1}')" != "$(df -P "$ROOT" | tail -1 | awk '{print $1}')" ]; then echo 'Mac runtime is already mounted. Close Pocket and detach its image normally.'; exit 1; fi
@@ -44,6 +50,5 @@ fi
 /usr/bin/hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$MOUNT" "$IMAGE"
 MOUNTED=1
 sha_matches "$MOUNT/node/bin/node" "$NODE_SHA" || { echo 'Portable Node verification failed'; exit 1; }
-unset NODE_OPTIONS NODE_PATH
 echo 'Starting Pocket Personal browser mode from this USB…'
-"$MOUNT/node/bin/node" "$BOOTSTRAP" "$ROOT" --owner-approved-personal-test
+"$MOUNT/node/bin/node" "$BOOTSTRAP" "$ROOT" --owner-approved-personal-test --workspace

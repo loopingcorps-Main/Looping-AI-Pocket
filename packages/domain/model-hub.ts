@@ -171,7 +171,11 @@ export class ModelHub {
     return {online:!institutional&&this.online,institutional,storage,jobs:institutional?[]:this.jobs.map(job=>({...job})),installed:[...this.installed.map(item=>({...item,integrityPending:this.pendingVerification.has(item.id)})),...this.discovered],selected:institutional?null:this.selected,error:this.error,libraryBusy:this.importing||this.refreshWork!==null,canImportOffline:institutional&&this.canImportOffline()&&!this.importing&&!this.refreshWork};
   }
   isBusy():boolean{return !!(this.active||this.metadata||this.importing||this.refreshWork);}
-  authorizeOnline():ModelHubStatus{this.personal();this.initialize();this.online=true;return this.status();}
+  authorizeOnline():ModelHubStatus{
+    this.personal();
+    if(this.transport instanceof HuggingFaceTransport)throw new Error('Personal offline mode: use local imports / Mode hors ligne : importation locale uniquement');
+    this.initialize();this.online=true;return this.status();
+  }
   async revokeOnline():Promise<ModelHubStatus>{this.personal();this.online=false;this.metadata?.abort();await this.metadataDone;if(this.active)await this.pause(this.active.id);return this.status();}
   private async query<T>(operation:(signal:AbortSignal)=>Promise<T>):Promise<T>{
     this.personal();this.initialize();if(!this.online)throw new Error('Authorize online model access first');

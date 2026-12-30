@@ -39,8 +39,9 @@ function asObject(input:unknown):Record<string,unknown>{if(!input||typeof input!
 export async function importManagedOllamaModel(workspace:Workspace,relativePath:string,expectedDigest:string,transport:OwnedOllamaTransport,signal:AbortSignal):Promise<OllamaImportPlan>{
   if(workspace.deploymentProfile!=='personal')throw new Error('Institutional inference remains locked');
   if(!/^models\/hub-[a-f0-9]{32}\/model\.gguf$/.test(relativePath)||!/^[a-f0-9]{64}$/.test(expectedDigest))throw new Error('A verified managed single-file model is required');
+  if(!fs.existsSync(workspace.resolve(relativePath,true)))throw new Error('Managed GGUF missing from USB / Fichier GGUF absent de la clé USB');
   const model=await inspectModel(workspace,relativePath,true,signal);
-  if(model.sha256!==expectedDigest)throw new Error('Managed GGUF integrity mismatch');
+  if(model.sha256!==expectedDigest)throw new Error('Managed GGUF integrity mismatch / Intégrité GGUF incorrecte');
   const file=workspace.resolve(path.posix.dirname(relativePath)+'/Modelfile');
   if(fs.statSync(file).size>32768)throw new Error('Modelfile exceeds bound');
   const parameters=parseGeneratedModelfile(fs.readFileSync(file,'utf8'),model);

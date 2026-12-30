@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {Workspace} from '../packages/domain/workspace.ts';
+import {resolveApprovedOverlayRuntime} from '../packages/domain/native-overlay-runtime.ts';
+
+test('native runtime is disabled unless the verified release contains matching explicit acceptance and fixed portable files',t=>{
+  fs.mkdirSync('test-output',{recursive:true});
+  const output=fs.realpathSync('test-output');
+  const root=fs.mkdtempSync(path.join(output,'overlay-runtime-controlled-'));
+  t.after(()=>{const actual=fs.realpathSync(root),relative=path.relative(output,actual);if(relative.startsWith('overlay-runtime-controlled-')&&!relative.includes(path.sep))fs.rmSync(actual,{recursive:true,force:true});});
+  fs.writeFileSync(path.join(root,'pocket.manifest.json'),JSON.stringify({formatVersion:1,workspaceId:randomUUID(),deploymentProfile:'personal'}));
+  const ws=new Workspace(root);ws.initialize();
+  const id=randomUUID(),slot={id,version:'0.6.0',entrypoint:'updates/slots/'+id+'/payload/server.cjs'};
+  const base='updates/slots/'+id+'/payload/native-overlay';
+  assert.equal(resolveApprovedOverlayRuntime(ws,slot,'win32','x64'),null);
+  assert.equal(resolveApprovedOverlayRuntime(ws,slot,'linux','x64'),null);
+  assert.throws(()=>resolveApprovedOverlayRuntime(ws,{...slot,id:'../escape'},'win32','x64'));
+  ws.createDirectory(base+'/runtime');ws.createDirectory(base+'/host');
+  const marker=base+'/activation.json';const accepted={schemaVersion:1,accepted:true,platform:'win32',arch:'x64',version:slot.version};
+  ws.atomicWrite(marker,JSON.stringify({...accepted,accepted:false}));
+  assert.throws(()=>resolveApprovedOverlayRuntime(ws,slot,'win32','x64'),/acceptance/);
+  ws.atomicWrite(marker,JSON.stringify({...accepted,version:'0.1.0'}));
+  assert.throws(()=>resolveApprovedOverlayRuntime(ws,slot,'win32','x64'),/acceptance/);
+  ws.atomicWrite(marker,JSON.stringify(accepted));
+  assert.throws(()=>resolveApprovedOverlayRuntime(ws,slot,'win32','x64'));
+  for(const file of ['runtime/electron.exe','host/main.cjs','host/preload.cjs','host/package.json'])ws.atomicWrite(base+'/'+file,'synthetic fixture — never execute');
+  const found=resolveApprovedOverlayRuntime(ws,slot,'win32','x64');
+  assert.equal(found.executable,ws.resolve(base+'/runtime/electron.exe'));
+  assert.equal(found.host,ws.resolve(base+'/host'));
+  assert.throws(()=>resolveApprovedOverlayRuntime(ws,slot,'darwin','arm64'),/acceptance/);
+});

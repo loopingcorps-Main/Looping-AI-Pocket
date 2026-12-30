@@ -1,4 +1,4 @@
-# Looping AI Pocket Personal | User guide / Guide utilisateur
+# Looping AI Pocket Personal — User Guide / Guide utilisateur (0.5.5 source)
 
 ## EN | 1. Start and unlock
 - Connect the USB drive. Open Looping AI Pocket Personal and double-click the Looping AI Pocket icon. Keep the launcher window open. Microsoft Edge must be installed on Windows.
@@ -15,6 +15,8 @@
 - Practice: ask "Réponds en français : combien font 7 + 5 ?" Verify 12. Do not enter sensitive data in the tutorial itself.
 
 ## EN | 3. Projects and documents
+- Project memory: in Project settings, explicitly save facts or notes for ordinary chats in the same project. Remember in project opens an editable note for review before saving. Document evidence remains separate.
+- Compare versions: in Project files > Documents select Compare document versions, choose two readable files of the same format family, and compare. Originals are preserved. This compares extracted text or cell values, not layout or unreadable areas.
 - Select New project folder, name it and open its Project files. Import a PDF, DOCX, XLSX or supported text file. Open a project conversation and attach the required files.
 - In Project settings, personalize the local assistant's language, style and instructions, or choose an installed model. Project chats are shown within that project.
 - Ask a precise question naming the file, page, sheet or cell. Example: "In Budget.xlsx, what is the value in sheet Budget, cell B2? Cite the source."
@@ -64,6 +66,8 @@
 - Exercice : demandez « Answer in English: what is seven plus five? » Vérifiez 12. Ne saisissez aucune donnée sensible dans le tutoriel.
 
 ## FR | 3. Projets et documents
+- Mémoire du projet : enregistrez explicitement des notes dans Project settings > Project memory. Elles restent chiffrées et limitées au projet.
+- Comparez deux fichiers de même famille avec Compare document versions dans Project files ; les originaux sont préservés. Les limites d’extraction sont signalées.
 - Choisissez Nouveau dossier de projet (New project folder), nommez-le puis ouvrez ses fichiers. Importez un PDF, DOCX, XLSX ou texte compatible. Dans une discussion de projet, joignez les fichiers nécessaires.
 - Dans les paramètres du projet (Project settings), personnalisez la langue, le style et les instructions de l'assistant local, ou choisissez un modèle installé.
 - Posez une question précise en indiquant le fichier, la page, la feuille ou la cellule. Exemple : « Dans Budget.xlsx, quelle est la valeur de la cellule B2 de la feuille Budget ? Cite la source. »
