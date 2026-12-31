@@ -32,4 +32,4 @@ target_link_options(pocket-whisper PRIVATE --no-entry -O3 -msimd128 -pthread -sP
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=node
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=536870912
   "-sEXPORTED_FUNCTIONS=['_malloc','_free','_pocket_transcribe']"
-  "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString']")
+  "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','HEAPU8','HEAP16']")

@@ -35,7 +35,7 @@ function readWav(data){
 }
 const pcm=readWav(wav);wav.fill(0);
 const started=performance.now();
-const worker=new Worker(path.join(pack,'worker.mjs'),{workerData:{language,pcm},transferList:[pcm.buffer],env:{},execArgv:[],stdout:true,stderr:true});
+const worker=new Worker(path.join(pack,'worker.mjs'),{workerData:{language,pcm,fixtureDiagnostics:flags.includes('--report-fixture-text')},transferList:[pcm.buffer],env:{},execArgv:[],stdout:true,stderr:true});
 worker.stdout?.resume();worker.stderr?.resume();
 let result;
 try{
@@ -43,6 +43,6 @@ try{
     worker.once('message',data=>{clearTimeout(timer);resolve(data);});worker.once('error',error=>{clearTimeout(timer);reject(error);});worker.once('exit',()=>{clearTimeout(timer);reject(Error('Speech worker exited without a transcript'));});});
 }finally{await worker.terminate();}
 const normal=value=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-if(flags.includes('--report-fixture-text'))console.log(JSON.stringify({fictionalFixtureTranscript:typeof result?.text==='string'?result.text.slice(0,4000):null}));
+if(flags.includes('--report-fixture-text'))console.log(JSON.stringify({fictionalFixtureTranscript:typeof result?.text==='string'?result.text.slice(0,4000):null,fixtureDiagnostic:result?.fixtureDiagnostic??null}));
 if(typeof result?.text!=='string'||!normal(result.text).includes(normal(expected)))throw Error('Offline transcription did not match the fictional expected speech');
 console.log(JSON.stringify({status:'PASS',platform:process.platform+'-'+process.arch,language,elapsedMs:Math.round(performance.now()-started),files},null,2));
