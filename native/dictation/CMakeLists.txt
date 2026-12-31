@@ -30,6 +30,6 @@ target_compile_options(pocket-whisper PRIVATE -O3 -msimd128 -pthread)
 set_target_properties(pocket-whisper PROPERTIES SUFFIX ".mjs")
 target_link_options(pocket-whisper PRIVATE --no-entry -O3 -msimd128 -pthread -sPTHREAD_POOL_SIZE=1 -sSTACK_SIZE=5242880
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=node
-  -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=134217728 -sMAXIMUM_MEMORY=536870912
+  -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=536870912 -sMAXIMUM_MEMORY=536870912
   "-sEXPORTED_FUNCTIONS=['_malloc','_free','_pocket_transcribe']"
   "-sEXPORTED_RUNTIME_METHODS=['UTF8ToString','HEAPU8','HEAP16']")

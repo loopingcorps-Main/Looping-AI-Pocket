@@ -21,6 +21,7 @@ try{
     if(!(runtime.HEAPU8 instanceof Uint8Array)||!(runtime.HEAP16 instanceof Int16Array))throw Error('WASM heap views not exported');
     runtime.HEAPU8.set(model,modelPointer);
     runtime.HEAP16.set(pcm,audioPointer>>1);
+    trace(`WASM linear memory bytes: ${runtime.HEAPU8.byteLength}`);
     phase='run Whisper';
     const output=runtime._pocket_transcribe(modelPointer,model.length,audioPointer,pcm.length,workerData.language==='fr'?1:0);
     const text=output?runtime.UTF8ToString(output,16000).trim():'';
