@@ -1,0 +1,55 @@
+name: Dictation WASM - development validation
+on:
+  push:
+    branches: [ci/offline-dictation-057]
+    paths:
+      - '.github/workflows/dictation-development.yml'
+      - 'native/dictation/**'
+      - 'packages/contracts/dictation.ts'
+      - 'scripts/prepare-dictation-model.mjs'
+      - 'scripts/validate-dictation-runtime.mjs'
+      - 'scripts/ci-dictation.sh'
+
+permissions:
+  contents: read
+concurrency:
+  group: dictation-development-057
+  cancel-in-progress: false
+
+jobs:
+  build-and-offline-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Fetch only reviewed branch source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            native/dictation
+            packages/contracts/dictation.ts
+            scripts/prepare-dictation-model.mjs
+            scripts/validate-dictation-runtime.mjs
+            scripts/ci-dictation.sh
+            .github/workflows/dictation-development.yml
+          sparse-checkout-cone-mode: false
+      - name: Set up exact development Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+      - name: Build pinned WASM engine and test fictional bilingual speech offline
+        shell: bash
+        run: bash scripts/ci-dictation.sh
+      - name: Store development engine and build evidence (no weights)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dictation-development-only
+          path: |
+            dictation-ci-evidence/
+            !dictation-ci-evidence/**/*.bin
+            !dictation-ci-evidence/**/*.wav
+          if-no-files-found: warn
+          retention-days: 1
+          compression-level: 1
