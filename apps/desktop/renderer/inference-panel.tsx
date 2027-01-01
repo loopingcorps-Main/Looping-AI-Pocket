@@ -15,7 +15,7 @@ export function InferencePanel({status,language}:{status:Status;language:Languag
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const api=window.pocket.inference;
-  function accept(next:InferenceStatus){setEngine(next);setModelId(current=>next.models.some(model=>model.id===current)?current:next.models[0]?.id??'');}
+  function accept(next:InferenceStatus){setEngine(next);const models=next.models.filter(model=>!model.embeddingOnly);setModelId(current=>models.some(model=>model.id===current)?current:models[0]?.id??'');}
   useEffect(()=>{
     let active=true;
     api.scan().then(value=>{if(active)accept(value);}).catch(error=>{if(active)setError(String(error));});
@@ -38,7 +38,7 @@ export function InferencePanel({status,language}:{status:Status;language:Languag
         <label htmlFor="engine-choice">{t('Inference engine')}</label><select id="engine-choice" value={engineChoice} disabled={locked||ready} onChange={event=>{const choice=event.target.value as EngineSelection;setEngineChoice(choice);if(choice==='llamafile'||choice==='ollama')setBackend('CPU');}}><option value="automatic">{t('Automatic')}</option>{(engine?.engines??[]).map(candidate=><option value={candidate.id} key={candidate.id} disabled={candidate.state==='missing'||candidate.state==='blocked'}>{candidate.id} · {t(candidate.state)}</option>)}</select>
         {engine?.engines?.map(candidate=><div className="engine" key={candidate.id}><b>{candidate.id} · {t(candidate.state)}</b><small>{t(candidate.detail)}</small></div>)}
         <div className="engine-list">{(engine?.runtimeCandidates??[]).map(item=><div className="engine" key={item.backend}><b>llama.cpp · {item.backend}</b><small>{item.version} · {t(item.verified?'Verified this session':item.installed?'File detected · validation pending':'Portable binary not found')}</small></div>)}</div>
-        <label htmlFor="model-select">{t('Local GGUF model')}</label><select id="model-select" value={modelId} disabled={locked||ready} onChange={e=>setModelId(e.target.value)}><option value="">{t('Select a local model')}</option>{engine?.models.map(model=><option key={model.id} value={model.id}>{model.name} · {model.quantization}</option>)}</select>
+        <label htmlFor="model-select">{t('Local GGUF model')}</label><select id="model-select" value={modelId} disabled={locked||ready} onChange={e=>setModelId(e.target.value)}><option value="">{t('Select a local model')}</option>{engine?.models.filter(model=>!model.embeddingOnly).map(model=><option key={model.id} value={model.id}>{model.name} · {model.quantization}</option>)}</select>
         {selected&&<dl className="model-details"><dt>{t('Architecture')}</dt><dd>{selected.architecture}</dd><dt>{t('Model size')}</dt><dd>{bytes(selected.sizeBytes)}</dd><dt>{t('Parameters')}</dt><dd>{(selected.parameters/1e9).toFixed(2)} B</dd><dt>{t('Maximum context')}</dt><dd>{selected.contextLength.toLocaleString(language)}</dd><dt>{t('Chat template')}</dt><dd>{t(selected.chatTemplate?'Detected':'Unavailable')}</dd></dl>}
         {engine?.rejectedModels.map(model=><p className="alert" key={model.name}>{model.name} · {model.reason}</p>)}
         <label htmlFor="backend-select">{t('Proposed backend')}</label><select id="backend-select" value={backend} disabled={locked||ready} onChange={e=>setBackend(e.target.value as BackendId)}>{['CPU','CUDA','Vulkan','Metal'].map(name=><option key={name}>{name}</option>)}</select>

@@ -33,3 +33,14 @@ test('handles decimal commas and citations following sentence punctuation',()=>{
   assert.equal(reviewCitations('Le montant de l’investissement est 12,5. [S2]',sources).text,'Le montant de l’investissement est 12,5. [S1]');
   assert.match(reviewCitations('Budget cell B1 value is 12.5 [S1].',sources).text,/unverified source/);
 });
+test('recognises an exact Markdown line reference without accepting unsupported factual numbers',()=>{
+  const sources=[source('S1','briefing.md','Line 3','The fictional Cedar facility code is QUARTZ-728.'),source('S2','briefing.md','Line 1','# Cedar briefing')];
+  const correct='The fictional Cedar facility code is QUARTZ-728, as stated in the briefing.md file on line 3. [S1]';
+  assert.equal(reviewCitations(correct,sources).text,correct);
+  const bracketed=correct.replace('briefing.md file','file [briefing.md]');
+  assert.equal(reviewCitations(bracketed,sources).text,bracketed);
+  const inverted=correct.replace('the briefing.md file on line 3','line 3 of the Markdown file');
+  assert.equal(reviewCitations(inverted,sources).text,inverted);
+  assert.match(reviewCitations(correct.replace('QUARTZ-728','QUARTZ-999'),sources).text,/unverified source/);
+  assert.match(reviewCitations(correct.replace('line 3','line 9'),sources).text,/unverified source/);
+});

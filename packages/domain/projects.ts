@@ -13,16 +13,21 @@ import {ASSISTANTS} from '../contracts/projects.ts';
 import type {AssistantDraft,ChatSnapshot,Conversation,Project,ProjectFile} from '../contracts/projects.ts';
 import type {EngineMessage,EngineId} from '../contracts/inference.ts';
 import {Workspace,resolveRelative} from './workspace.ts';
-import type {DocumentSource} from '../contracts/documents.ts';
+import {CHAT_DOCUMENT_EXTENSIONS,MARKDOWN_DOCUMENT_EXTENSIONS,type DocumentSource} from '../contracts/documents.ts';
 import type {DocumentParser,ReportDocumentParser} from './document-parser.ts';
 import {generateWordDraft} from './document-formats.ts';
 import {generateExcelReport} from './report-formats.ts';
 import {inspectWorkbook,spreadsheetReport} from './spreadsheet-report.ts';
 import {evidenceTerms} from './citation-review.ts';
 import type {ProjectReportInput,SpreadsheetInspection,SpreadsheetValue} from '../contracts/reports.ts';
+import {semanticRank,type EmbeddingProvider} from './semantic-retrieval.ts';
+import {deriveDocumentLinks,type LinkDocument} from './project-links.ts';
+import type {ProjectDocumentMap} from '../contracts/project-links.ts';
 
 const EXTENSIONS=new Set(['.pdf','.docx','.xlsx','.pptx','.csv','.txt','.md','.markdown','.jpg','.jpeg','.png','.webp','.gif','.bmp']);
 const LIMIT=32*1024**2;
+const MARKDOWN_ANALYSIS_BYTES=1024**2;
+const MARKDOWN_ANALYSIS_LINES=4000;
 const MAX_FILES=16;
 const MAX_RECORD=8*1024**2;
 const now=()=>new Date().toISOString();
@@ -50,6 +55,7 @@ export class ProjectStore {
   readonly activity=new CompanionActivity();
   private readonly workspace:Workspace;
   private readonly parseDocument?:DocumentParser&Partial<ReportDocumentParser>&{isClosed?:()=>boolean};
+  private linkScanBusy=false;
   constructor(workspace:Workspace,parseDocument?:DocumentParser&Partial<ReportDocumentParser>&{isClosed?:()=>boolean}){this.workspace=workspace;this.parseDocument=parseDocument;}
   private allowed(){if(this.workspace.deploymentProfile!=='personal')throw new Error('Institutional project access is locked');if(this.parseDocument?.isClosed?.())throw new Error('Project access is closing');this.workspace.assertPresent();this.workspace.requireProtectedAccess();}
   private read<T>(relative:string,fallback:T):T {
@@ -113,6 +119,7 @@ export class ProjectStore {
     this.saveProject(project);return this.list();
   }
   deleteProject(projectId:unknown):ChatSnapshot{
+    if(this.linkScanBusy)throw new Error('Finish the document map scan first');
     const project=this.project(projectId);
     const source=this.workspace.resolve(project.folder);
     this.workspace.createDirectory('backups/deleted-projects');
@@ -178,6 +185,7 @@ export class ProjectStore {
     return this.activity.sync('folder',()=>this.importFilesTask(projectId,conversationId,paths,protectedSource));
   }
   private importFilesTask(projectId:unknown,conversationId:unknown,paths:unknown,protectedSource=false):ChatSnapshot{
+    if(this.linkScanBusy)throw new Error('Finish the document map scan first');
     this.allowed();const found=this.locate(conversationId);
     if(!found.project||found.project.id!==projectId)throw new Error('Conversation does not belong to project');
     if(!Array.isArray(paths)||paths.length<1||paths.length>MAX_FILES||paths.some(p=>typeof p!=='string'||!path.isAbsolute(p)))throw new Error('Invalid file selection');
@@ -374,6 +382,48 @@ export class ProjectStore {
     if(file.bytes>limit)throw new Error('Document exceeds the supported analysis size');
     const bytes=this.workspace.readProtectedFile(file.relativePath,limit);if(bytes.length!==file.bytes)throw new Error('Document changed during reading');return {file,bytes};
   }
+  isDocumentLinkScanBusy():boolean{return this.linkScanBusy;}
+  /** Explicit project-wide scan for a visual map. Does not attach documents to
+   * any conversation, expose paths to the renderer or persist derived content. */
+  async analyseDocumentLinks(projectId:unknown):Promise<ProjectDocumentMap>{
+    if(this.linkScanBusy)throw new Error('A document map scan is already active');
+    this.allowed();const project=this.project(projectId);
+    if(!this.workspace.isProtectedStorageUnlocked())throw new Error('Unlock encrypted storage before analysing document links');
+    const files=project.documents.map(file=>({id:file.id,name:file.name}));
+    const supported=project.documents.filter(file=>/\.(pdf|docx|xlsx|md|markdown|txt|csv)$/i.test(file.name));
+    const readable=supported.slice(0,24),warnings:string[]=[],documents:LinkDocument[]=[];
+    let limited=supported.length>readable.length||supported.length!==files.length||files.length>64;
+    if(supported.length>readable.length)warnings.push('Only the first 24 supported project files are scanned.');
+    if(supported.length!==files.length)warnings.push('Some file formats are displayed but not read by the connection scanner.');
+    const signal=AbortSignal.timeout(60000);this.linkScanBusy=true;
+    try{return await this.activity.run('search',async()=>{
+      for(const file of readable){
+        if(signal.aborted){limited=true;warnings.push('Document map scan reached its time limit.');break;}
+        this.allowed();let bytes:Buffer|undefined;
+        try{
+          const extension=path.extname(file.name).toLowerCase(),plain=['.md','.markdown','.txt','.csv'].includes(extension);
+          if(!plain&&!this.parseDocument)throw new Error('Local document parser unavailable');
+          bytes=this.documentBytes(project,file.id,plain?MARKDOWN_ANALYSIS_BYTES:LIMIT).bytes;
+          const sha256=createHash('sha256').update(bytes).digest('hex');
+          const extraction=plain?(()=>{const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text))throw new Error('Non-text control characters');const lines=text.split(/\r\n|\n|\r/);return {excerpts:lines.slice(0,2000).map((text,index)=>({locator:'Line '+(index+1),text})).filter(item=>item.text.trim()),truncated:lines.length>2000,warnings:[] as string[]};})():await this.parseDocument!(bytes,extension.slice(1) as 'pdf'|'docx'|'xlsx',signal);
+          this.allowed();let count=0;
+          const excerpts=extraction.excerpts.flatMap(excerpt=>{
+            const remaining=60000-count;if(remaining<=0)return [];
+            const text=excerpt.text.slice(0,remaining);count+=text.length;return [{locator:excerpt.locator,text}];
+          });
+          if(extraction.truncated||excerpts.length!==extraction.excerpts.length||count===60000||extraction.warnings.length){limited=true;warnings.push(file.name+': scan was limited or incomplete.');}
+          if(!excerpts.length){limited=true;warnings.push(file.name+': no readable text.');continue;}
+          documents.push({id:file.id,name:file.name,sha256,excerpts});
+        }catch(error){this.allowed();limited=true;const reason=error instanceof Error?error.message:'';const safeReason=['Local document parser unavailable','Non-text control characters'].includes(reason)?reason:signal.aborted?'Scan deadline reached':'File could not be read or parsed within the scan limits';warnings.push(file.name+': '+safeReason);}
+        finally{bytes?.fill(0);}
+      }
+      this.allowed();const latest=this.project(projectId);
+      if(JSON.stringify(latest.documents.map(file=>file.id))!==JSON.stringify(files.map(file=>file.id)))throw new Error('Project files changed during scan');
+      const derived=deriveDocumentLinks(documents,files);
+      if(derived.limited){limited=true;warnings.push('Connection display or identifier limits were reached.');}
+      return {projectId:project.id,fileIds:files.map(file=>file.id),analysedFileIds:documents.map(doc=>doc.id),links:derived.links,warnings,scannedAt:now(),limited};
+    });}finally{this.linkScanBusy=false;}
+  }
   async compareVersions(projectId:unknown,beforeId:unknown,afterId:unknown):Promise<VersionComparison>{
     const project=this.project(projectId);
     if(typeof beforeId!=='string'||typeof afterId!=='string'||beforeId===afterId)throw new Error('Select two different project documents');
@@ -399,12 +449,13 @@ export class ProjectStore {
     if(left.truncated||right.truncated)warnings.push('Extraction was truncated; unexamined content is not compared.');
     return {before:{name:before.name,sha256:left.sha256},after:{name:after.name,sha256:right.sha256},...summary,identicalBytes:left.sha256===right.sha256,limited:left.truncated||right.truncated||warnings.length>0,warnings};
   }
-  async attachmentSources(conversationId:unknown,query:string='',signal?:AbortSignal,review=false):Promise<AttachmentAnalysis>{
-    return this.activity.run('search',()=>this.attachmentSourcesTask(conversationId,query,signal,review), null,signal);
+  async attachmentSources(conversationId:unknown,query:string='',signal?:AbortSignal,review=false,embedding?:EmbeddingProvider):Promise<AttachmentAnalysis>{
+    if(this.linkScanBusy)throw new Error('Finish the document map scan first');
+    return this.activity.run('search',()=>this.attachmentSourcesTask(conversationId,query,signal,review,embedding), null,signal);
   }
-  private async attachmentSourcesTask(conversationId:unknown,query:string='',signal?:AbortSignal,review=false):Promise<AttachmentAnalysis>{
+  private async attachmentSourcesTask(conversationId:unknown,query:string='',signal?:AbortSignal,review=false,embedding?:EmbeddingProvider):Promise<AttachmentAnalysis>{
     const found=this.locate(conversationId),sources:DocumentSource[]=[],warnings:string[]=[],handled:string[]=[];
-    if(!found.project||!this.parseDocument)return {sources,warnings,handled};
+    if(!found.project)return {sources,warnings,handled};
     const project=found.project;
     if(review)for(const id of found.conversation.attachmentIds.slice(16))warnings.push(this.document(project,id).name+': attachment limit, unreviewed / limite atteinte, non vérifié');
     const tokens=[...evidenceTerms(query)].slice(0,30);
@@ -412,13 +463,19 @@ export class ProjectStore {
     for(const id of found.conversation.attachmentIds.slice(0,16)){
       signal?.throwIfAborted();
       const file=this.document(project,id),extension=path.extname(file.name).toLowerCase();
-      const plain=!!found.conversation.formCheck&&['.txt','.csv','.md','.markdown'].includes(extension);
-      if(!plain&&extension!=='.pdf'&&extension!=='.docx'&&extension!=='.xlsx'){if(review)warnings.push(file.name+': unsupported / non pris en charge');continue;}
+      const markdown=MARKDOWN_DOCUMENT_EXTENSIONS.test(file.name);
+      const formPlain=!!found.conversation.formCheck&&['.txt','.csv','.md','.markdown'].includes(extension);
+      const plain=markdown||formPlain;
+      if(!plain&&!CHAT_DOCUMENT_EXTENSIONS.test(file.name)){if(review)warnings.push(file.name+': unsupported / non pris en charge');continue;}
+      if(!plain&&!this.parseDocument)continue;
       handled.push(id);
       try{
-        const {bytes}=this.documentBytes(project,id,plain?FORM_TEXT_LIMIT:LIMIT),sha256=createHash('sha256').update(bytes).digest('hex');
-        const lines=plain?new TextDecoder('utf-8',{fatal:true}).decode(bytes).split(/\r?\n/):[];
-        const result=plain?{excerpts:lines.slice(0,100).map((text,index)=>({locator:'Line '+(index+1),text})).filter(item=>item.text.trim()),truncated:lines.length>100,warnings:[]}:await this.activity.run(extension==='.pdf'?'pdf':extension==='.xlsx'?'sheet':'word',()=>this.parseDocument!(bytes,extension.slice(1) as 'pdf'|'docx'|'xlsx',signal),null,signal);
+        const {bytes}=this.documentBytes(project,id,formPlain?FORM_TEXT_LIMIT:markdown?MARKDOWN_ANALYSIS_BYTES:LIMIT),sha256=createHash('sha256').update(bytes).digest('hex');
+        const decoded=plain?new TextDecoder('utf-8',{fatal:true}).decode(bytes):'';
+        if(markdown&&/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(decoded))throw new Error('Markdown contains non-text control characters');
+        const lines=plain?decoded.split(markdown?/\r\n|\n|\r/:/\r?\n/):[];
+        const lineLimit=formPlain?100:MARKDOWN_ANALYSIS_LINES;
+        const result=plain?{excerpts:lines.slice(0,lineLimit).map((text,index)=>({locator:'Line '+(index+1),text})).filter(item=>item.text.trim()),truncated:lines.length>lineLimit,warnings:[]}:await this.activity.run(extension==='.pdf'?'pdf':extension==='.xlsx'?'sheet':'word',()=>this.parseDocument!(bytes,extension.slice(1) as 'pdf'|'docx'|'xlsx',signal),null,signal);
         signal?.throwIfAborted();
         warnings.push(...result.warnings.map(warning=>file.name+': '+warning));
         if(result.truncated)warnings.push(file.name+': extraction was limited.');
@@ -435,7 +492,7 @@ export class ProjectStore {
           }
           continue;
         }
-        const chunkSize=found.conversation.formCheck?180:450;
+        const chunkSize=found.conversation.formCheck?180:markdown?240:450;
         let group:{first:string;last:string;text:string}|null=null;
         const add=(locator:string,text:string)=>sources.push({label:'',fileId:id,fileName:file.name,sha256,locator,text});
         const flush=()=>{if(group){add(group.first===group.last?group.first:group.first+' – '+group.last,group.text);group=null;}};
@@ -463,9 +520,16 @@ export class ProjectStore {
     // An explicitly named cell is an exact lookup. Other cells can introduce misleading adjacent values.
     const cellAddress=(source:DocumentSource)=>source.locator.match(/!([A-Z]{1,3}[1-9][0-9]{0,6})(?:$| \/)/)?.[1];
     const matchingFiles=new Set(sources.filter(source=>cellReferences.has(cellAddress(source)??'')).map(source=>source.fileId));
-    const candidates=sources.filter(source=>!matchingFiles.has(source.fileId)||cellReferences.has(cellAddress(source)??''));
+    let candidates=sources.filter(source=>!matchingFiles.has(source.fileId)||cellReferences.has(cellAddress(source)??''));
     if(candidates.length<sources.length)warnings.push('Spreadsheet excerpts are restricted to the explicitly requested cell addresses. Ask a broader question to include other cells.');
     if(tokens.length)candidates.sort((a,b)=>score(b)-score(a));
+    if(embedding&&query.trim()&&candidates.length&&!found.conversation.formCheck&&!matchingFiles.size){
+      try{
+        const retrieval=await embedding(session=>semanticRank(this.workspace,project.folder,query,candidates,score,session,signal),signal);
+        this.allowed();signal?.throwIfAborted();candidates=retrieval.ranked;
+        if(retrieval.limited)warnings.push('Semantic index is partial; other excerpts use keyword matching.');
+      }catch(error){signal?.throwIfAborted();if(error instanceof Error&&error.name==='AbortError')throw error;this.allowed();warnings.push('Local semantic retrieval unavailable; keyword matching used.');}
+    }
     const firstByFile=found.conversation.attachmentIds.map(id=>candidates.find(source=>source.fileId===id)).filter((source):source is DocumentSource=>!!source);
     const selected=[...firstByFile,...candidates.filter(source=>!firstByFile.includes(source))].slice(0,24);
     if(candidates.length>selected.length)warnings.push('Only the most relevant or first 24 excerpts are shown.');
@@ -485,7 +549,7 @@ export class ProjectStore {
   private async inspectDocumentsTask(conversationId:unknown,prepared?:AttachmentAnalysis,workflowId?:string):Promise<ChatSnapshot>{
     const result=prepared??await this.attachmentSources(conversationId);
     const found=this.locate(conversationId);
-    if(!found.project||!result.handled.length)throw new Error('Attach a PDF, DOCX or XLSX file to this conversation first');
+    if(!found.project||!result.handled.length)throw new Error('Attach a PDF, DOCX, XLSX or Markdown file to this conversation first');
     if(found.conversation.messages.length>=1000)throw new Error('Conversation limit reached');
     if(result.handled.some(id=>!found.conversation.attachmentIds.includes(id)))throw new Error('Attachments changed during analysis');
     found.conversation.messages.push({id:randomUUID(),role:'tool',text:'Document excerpts',createdAt:now(),sources:result.sources,documentWarnings:result.warnings,...(workflowId?{workflowId}:{})});

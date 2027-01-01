@@ -222,3 +222,25 @@ test('managed launcher can validate a required staged package before any older a
   },5000);
   try{assert.equal(await supervisor.run(next.id),0);assert.deepEqual(launched,['0.3.0']);assert.equal(slots.current().active.version,'0.3.0');assert.equal(slots.current().pending,false);}finally{await supervisor.shutdown();}
 });
+
+test('explicit real GitHub transport stays idle until approval, revokes and respects strict offline launch',async t=>{
+  const ws=fixture(t);let calls=0;
+  const bytes=makePackage('0.2.0');
+  const transport=new GitHubReleaseTransport(async(url,opts)=>{
+    calls++;
+    assert.equal(opts.credentials,'omit');
+    assert.match(String(url),/^https:\/\/api\.github\.com\/repos\//);
+    return Response.json([release('0.2.0',bytes)]);
+  });
+  const mgr=new UpdateManager(ws,'0.1.0',target,key,transport);
+  assert.equal(mgr.status().onlineAuthorized,false);
+  await assert.rejects(mgr.check(),/authorization/);assert.equal(calls,0);
+  const old=process.env.POCKET_STRICT_OFFLINE;
+  try{process.env.POCKET_STRICT_OFFLINE='1';assert.throws(()=>mgr.authorizeOnline(),/Strict offline/);}
+  finally{if(old===undefined)delete process.env.POCKET_STRICT_OFFLINE;else process.env.POCKET_STRICT_OFFLINE=old;}
+  mgr.authorizeOnline();assert.equal(calls,0);
+  const result=await mgr.check();assert.equal(result.phase,'available');assert.equal(result.candidateBytes,bytes.length);assert.equal(calls,1);
+  await mgr.revokeOnline();assert.equal(mgr.status().onlineAuthorized,false);
+  await assert.rejects(mgr.download(),/authorization/);assert.equal(calls,1);
+  await mgr.shutdown();
+});

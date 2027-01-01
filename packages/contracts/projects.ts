@@ -2,6 +2,7 @@ import type {VersionComparison} from './document-comparison.ts';
 import type {ApprovedTemplate,FormReview,FormReviewInput,AIFormCheckInput,TemplateKind} from './form-review.ts';
 import type {DocumentSource} from './documents.ts';
 import type {ProjectReportInput,SpreadsheetInspection} from './reports.ts';
+import type {ProjectDocumentMap} from './project-links.ts';
 export const ASSISTANTS = ['General assistant','Administrative assistant','Document analyst','Data analyst','Procedure assistant','Conciliation assistant','Writing assistant','Custom assistant'] as const;
 export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[] }
 export interface ProjectFile { reviewId?:string;reviewRevision?:number; id:string; name:string; relativePath:string; bytes:number; importedAt:string }
@@ -35,6 +36,7 @@ export interface ProjectsAPI {
   checkForm(conversationId:string,input:AIFormCheckInput):Promise<ChatSnapshot>;
   saveFormReview(conversationId:string,reviewId:string,text:string):Promise<ChatSnapshot>;
   inspectDocuments(conversationId:string):Promise<ChatSnapshot>;
+  analyseDocumentLinks(projectId:string):Promise<ProjectDocumentMap>;
   saveWordDraft(conversationId:string,messageId:string):Promise<ChatSnapshot>;
   inspectSpreadsheet(projectId:string,fileId:string):Promise<SpreadsheetInspection>;
   createReport(conversationId:string,input:ProjectReportInput):Promise<ChatSnapshot>;

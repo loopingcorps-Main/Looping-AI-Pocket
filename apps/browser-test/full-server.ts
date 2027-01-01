@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {requireOnlineApproval} from '../../packages/contracts/online-consent';
 import path from 'node:path';
 import http from 'node:http';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
@@ -103,7 +104,7 @@ async function shutdownReply(res:http.ServerResponse,data:{ready:true}|{closed:t
   try{await stopLocalServices();acknowledgeAndDrain(res,200,'ready' in data?ejectAcknowledgement(data):data);}
   catch(error){const message=error instanceof Error?error.message:'Local services could not be stopped';const failure={ready:false,closing:true,error:message.replaceAll(ws.root,'<USB workspace>').slice(0,600)};acknowledgeAndDrain(res,'ready' in data?200:500,'ready' in data?ejectAcknowledgement(failure):failure,1);}
 }
-const passive=new Set(['pocket:status','pocket:inference-status','pocket:models-status','pocket:updates-status','pocket:projects-list','pocket:workflows-list','pocket:privacy-status']);
+const passive=new Set(['pocket:models-revoke','pocket:models-pause','pocket:models-cancel','pocket:updates-revoke','pocket:updates-cancel','pocket:status','pocket:inference-status','pocket:models-status','pocket:updates-status','pocket:projects-list','pocket:workflows-list','pocket:privacy-status']);
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.socket.remoteAddress!=='127.0.0.1'||req.headers.host!==new URL(origin).host){json(res,403,{error:'Local host required'});return;}
@@ -144,6 +145,7 @@ const server=http.createServer(async(req,res)=>{
       const input=await body(req);
       if(input.channel==='pocket:updates-install'||input.channel==='pocket:updates-restore'){
         if(!managed||batch)throw new Error('Managed browser restart unavailable or file transfer active');
+        requireOnlineApproval(input.args?.[0],input.channel.slice('pocket:'.length)+':'+services.updates.approvalIdentity());
         const result=await services.restartForUpdate(input.channel==='pocket:updates-install'?'install':'restore');await stopLocalServices();acknowledgeAndDrain(res,200,{result},MANAGED_RESTART_EXIT);return;
       }
       if(input.channel==='pocket:eject'){if(batch){json(res,200,ejectAcknowledgement({ready:false,error:'Finish or cancel file transfer first'}));return;}await shutdownReply(res,{ready:true});return;}

@@ -19,11 +19,13 @@ export interface LocalModel {
   keyLength: number;
   valueLength: number;
   chatTemplate: boolean;
+  embeddingOnly?: boolean;
   templateText?: string;
   stopTokens?: string[];
   shard?: { index:number; count:number; totalTensors:number; tensorNames:string[] };
   sha256: string | null;
 }
+export interface EmbeddingModelReference {relativePath:string;sha256:string}
 export interface RuntimeCandidate {
   backend: BackendId;
   version: string;

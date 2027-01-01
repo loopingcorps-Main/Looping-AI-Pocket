@@ -25,6 +25,7 @@ export type EditablePreferences = Pick<Preferences, 'theme' | 'diagnostics' | 'l
 export interface Status {
   version: string;
   runtimeMode?: 'desktop'|'browser-test';
+  developmentBuild?:string;
   os: string;
   architecture: string;
   root: string;

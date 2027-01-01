@@ -1,5 +1,15 @@
 # Changes / Modifications
 
+## 0.5.11 — development source / source de développement
+
+- Display project files as a compact icon network by default; retain a list view and an interactive full map with filename mentions, shared reference codes and verifiable evidence.
+- Guided optional local embedding GGUF setup with explicit session and operation approvals, pinned publisher metadata and checksum verification. Embedding-only models are excluded from chat-model selection.
+- Keep Markdown reading and bounded, encrypted semantic retrieval alongside keyword matching. Restore strictly opt-in GitHub update operations and public Hugging Face access; cancel offline dictation and deny microphone access.
+- Show the real development build identifier separately from the authenticated update baseline. No public binaries, models, user records or keys are included.
+- Validation: nine focused tests passed, TypeScript and both builds passed; 219/226 regression tests passed, four pre-existing environment permission failures and three skips. Live fictional-UI interaction checks passed; genuine dedicated embedding inference and target-device acceptance remain open.
+
+En français : carte graphique des documents, recherche locale par embeddings facultative, lecture Markdown, consentements distincts pour les opérations GitHub et Hugging Face. La dictée est annulée. Publication du code source uniquement ; validation du modèle dédié et des appareils cibles en attente.
+
 ## 0.5.5
 
 - Add explicitly saved encrypted project memory, shared only with ordinary conversations in the same project.

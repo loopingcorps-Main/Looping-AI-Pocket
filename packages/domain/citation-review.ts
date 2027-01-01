@@ -1,4 +1,4 @@
-import type {DocumentSource} from '../contracts/documents.ts';
+import {MARKDOWN_DOCUMENT_EXTENSIONS,type DocumentSource} from '../contracts/documents.ts';
 
 const stopWords=new Set('a an and are as at be by cell cite citation document exact fact for from has have in is it label of on or page paragraph source that the their this to was were with value le la les un une des de du et est pour dans sur au aux par que qui fait source cellule valeur'.split(' '));
 const normalized=(text:string)=>text.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
@@ -8,7 +8,22 @@ export const evidenceTerms=(text:string)=>new Set((normalized(text).match(/[\p{L
 const values=(text:string)=>new Set((normalized(text).match(/(?<![\p{L}\p{N}])[-−]?\d+(?:[.,]\d+)?(?![\p{L}\p{N}])/gu)??[]).map(value=>value.replace('−','-').replace(/([.,])(\d{1,2})$/u,(_,separator,fraction)=>'.'+fraction).replace(/\.0{1,2}$/u,'').replace(/\.(\d)0$/u,'.$1')));
 
 function evidenceScore(claim:string,source:DocumentSource):number{
-  const claimValues=values(claim),sourceValues=values(source.text);
+  // A Markdown line number explicitly identified as a location is metadata, not
+  // a numerical assertion about the contents. Reject mismatching locators and
+  // continue checking every other numerical claim against the excerpt itself.
+  let contentClaim=claim;
+  if(MARKDOWN_DOCUMENT_EXTENSIONS.test(source.fileName)){
+    const locator=source.locator.match(/^Line (\d+)(?: \/ excerpt \d+)?$/);
+    const escapedName=source.fileName.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const named='(?:'+escapedName+'[\\]`"\']?)';
+    const lineReference=new RegExp('(?:\\b(?:file|document)|'+named+')\\s+(?:on|at)\\s+line\\s+(\\d+)\\b|\\bline\\s+(\\d+)\\s+of\\s+(?:the\\s+)?(?:markdown\\s+)?(?:file|document|'+named+')','gi');
+    const mentioned=[...claim.matchAll(lineReference)];
+    if(locator&&mentioned.length){
+      if(mentioned.some(match=>(match[1]??match[2])!==locator[1]))return -1;
+      contentClaim=claim.replace(lineReference,'');
+    }
+  }
+  const claimValues=values(contentClaim),sourceValues=values(source.text);
   if([...claimValues].some(value=>!sourceValues.has(value)))return -1;
   const claimTerms=evidenceTerms(claim),textTerms=evidenceTerms(source.text),metadataTerms=evidenceTerms(source.fileName+' '+source.locator);
   let score=0,matches=0;

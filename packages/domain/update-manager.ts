@@ -52,7 +52,8 @@ async function readBounded(response:Response,limit:number):Promise<Buffer>{
 }
 export class GitHubReleaseTransport implements ReleaseTransport {
   private readonly request:typeof fetch;
-  constructor(request:typeof fetch=async()=>{throw new Error('Offline / Hors ligne');}){this.request=request;}
+  readonly onlineCapable:boolean;
+  constructor(request?:typeof fetch){this.onlineCapable=typeof request==='function';this.request=request??(async()=>{throw new Error('Offline / Hors ligne');});}
   async releases(signal:AbortSignal):Promise<unknown>{
     const releases:unknown[]=[];
     for(let page=1;page<=5;page++){
@@ -140,14 +141,14 @@ export class UpdateManager {
   status():UpdateStatus{
     const personal=this.target.profile==='personal';
     return {currentVersion:this.current,latestCompatibleVersion:this.candidate?.version??this.staged?.version??null,stagedVersion:this.staged?.version??null,releaseNotes:this.candidate?.releaseNotes??null,
-      phase:this.phase,downloadedBytes:this.bytes,totalBytes:this.total,message:this.message,onlineAuthorized:this.online,
+      phase:this.phase,downloadedBytes:this.bytes,totalBytes:this.total,candidateBytes:this.candidate?.size??null,approvalIdentity:this.approvalIdentity(),message:this.message,onlineAuthorized:this.online,
       canCheck:personal&&this.online&&!this.operation,canDownload:personal&&this.online&&Boolean(this.key)&&Boolean(this.candidate)&&!this.operation&&this.candidate?.version!==this.staged?.version,
       canInstall:Boolean(this.activation&&this.staged&&compareVersions(this.staged.version,this.current)>0&&!this.operation&&this.phase!=='installing'&&this.phase!=='restoring'),canRestore:Boolean(this.activation&&this.previousVersion&&!this.operation&&this.phase!=='installing'&&this.phase!=='restoring'),canImportOffline:false,canImportLocal:personal&&!!this.key&&!this.operation&&this.phase!=='installing'&&this.phase!=='restoring',trustConfigured:!!this.key,managedRestart:!!this.activation,lastResult:this.lastResult,previousVersion:this.previousVersion};
   }
   isBusy():boolean{return this.operation!==null;}
   authorizeOnline():UpdateStatus{
     if(this.target.profile!=='personal')throw new Error('Institutional updates are permanently offline');
-    if(this.transport instanceof GitHubReleaseTransport)throw new Error('Personal offline mode: use local imports / Mode hors ligne : importation locale uniquement');
+    if(process.env.POCKET_STRICT_OFFLINE==='1'||(this.transport instanceof GitHubReleaseTransport&&!this.transport.onlineCapable))throw new Error('Strict offline launch: online access is disabled / Mode strictement hors ligne');
     this.workspace.assertPresent();this.online=true;return this.status();
   }
   approvalIdentity():string{

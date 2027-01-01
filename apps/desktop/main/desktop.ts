@@ -17,6 +17,9 @@ import { WorkflowService } from '../../../packages/domain/workflows';
 import { PrivacyCleanupManager } from '../../../packages/domain/privacy-cleanup';
 import { UpdateManager,UpdateSlots,APPROVED_RELEASE_PUBLIC_KEY } from '../../../packages/domain/update-manager';
 import { managedChildLaunch,publishManagedHealth,awaitManagedAcknowledgement,MANAGED_RESTART_EXIT } from '../../../packages/domain/update-supervisor';
+import {requireOnlineApproval as approve} from '../../../packages/contracts/online-consent';
+import {HuggingFaceTransport} from '../../../packages/domain/hugging-face';
+import {GitHubReleaseTransport} from '../../../packages/domain/update-manager';
 import { ModelHub } from '../../../packages/domain/model-hub';
 import type { BackendId } from '../../../packages/contracts/hardware';
 import { authorizeRequest, localAsset, parseSettings } from '../../../packages/domain/application-policy';
@@ -67,9 +70,9 @@ const ollamaPersonalTest = deploymentProfile==='personal'&&process.env.POCKET_OL
 const inference = new InferenceCoordinator(workspace,ollamaPersonalTest?[new OllamaEngine(workspace,new PortableOllamaSupervisor(workspace,true),()=>getStatus().hardware),new LocalLlamaEngine(workspace),new LocalLlamaEngine(workspace,120000,'llamafile')]:undefined);
 const documentParser=createDocumentParser(path.join(__dirname,'document-worker.cjs'));
 const projects = new ProjectStore(workspace,documentParser);
-let updates = new UpdateManager(workspace,app.getVersion(),updateTarget);
-const modelHub = new ModelHub(workspace,()=>getStatus().hardware,()=>config.preferences.performanceProfile??'automatic',undefined,()=>({...institutionalUpdateContext,approvedModelSha256:[]}));
-const conversationService = new ConversationService(projects,inference,()=>modelHub.status().selected,()=>closing||ejectPreparing,result=>modelHub.recordInferenceValidation(result));
+let updates = new UpdateManager(workspace,app.getVersion(),updateTarget,APPROVED_RELEASE_PUBLIC_KEY,new GitHubReleaseTransport(fetch));
+const modelHub = new ModelHub(workspace,()=>getStatus().hardware,()=>config.preferences.performanceProfile??'automatic',new HuggingFaceTransport(fetch),()=>({...institutionalUpdateContext,approvedModelSha256:[]}));
+const conversationService = new ConversationService(projects,inference,()=>modelHub.status().selected,()=>closing||ejectPreparing,result=>modelHub.recordInferenceValidation(result),()=>modelHub.embeddingCandidate());
 const workflows=new WorkflowService(workspace,projects,conversationService,chat=>conversationService.modelReady(chat));
 let graphics = emptyGraphics();
 let gpuProbePending = false;
@@ -152,7 +155,7 @@ function authorizePrivacy(event:Electron.IpcMainInvokeEvent):PrivacyCleanupManag
 }
 function authorizeWorkflowIdle(event:Electron.IpcMainInvokeEvent):void{
   authorizeInference(event);
-  if(workflows.isRunning())throw new Error('A local workflow is running');
+  if(workflows.isRunning()||projects.isDocumentLinkScanBusy())throw new Error('A local workflow or document map scan is running');
 }
 function save(input: unknown, setup: boolean): Status {
   if(privacyCleanup?.isRunning()||ejectPreparing)throw new Error('Workspace preferences are unavailable while cleaning or closing');
@@ -216,7 +219,7 @@ else {
     const pocketSession = session.fromPartition('pocket-memory', { cache: false });
     privacyCleanup=new PrivacyCleanupManager(workspace,()=>{
       const state=inference.status();
-      return !closing&&!ejectPreparing&&!workflows.isRunning()&&!conversationService.isBusy()&&!documentParser.isBusy()&&!inference.isBusy()&&state.state==='stopped'&&state.enginePid===null&&!modelHub.isBusy()&&!updates.isBusy();
+      return !closing&&!ejectPreparing&&!workflows.isRunning()&&!conversationService.isBusy()&&!documentParser.isBusy()&&!projects.isDocumentLinkScanBusy()&&!inference.isBusy()&&state.state==='stopped'&&state.enginePid===null&&!modelHub.isBusy()&&!updates.isBusy();
     },{
       cacheSize:async()=>{if(pocketSession.getStoragePath()!==null)throw new Error('Expected an in-memory Pocket session');return pocketSession.getCacheSize();},
       clear:async()=>{if(pocketSession.getStoragePath()!==null)throw new Error('Expected an in-memory Pocket session');await pocketSession.clearCache();await pocketSession.clearStorageData();await pocketSession.clearAuthCache();inference.clear();}
@@ -251,14 +254,14 @@ else {
       return approval.response===1?manager.execute(id):manager.status();
     });
     ipcMain.handle('pocket:updates-status',event=>{authorizeUpdate(event);return {...updates.status(),canImportOffline:updates.canImportOffline(institutionalUpdateContext)};});
-    ipcMain.handle('pocket:updates-authorize',async event=>{
+    ipcMain.handle('pocket:updates-authorize',async (event,approval)=>{
       authorizeUpdate(event);
-      throw new Error('Pocket is offline / Pocket fonctionne hors ligne');
+      approve(approval,'updates-enable');return updates.authorizeOnline();
     });
     ipcMain.handle('pocket:updates-revoke',event=>{authorizeUpdate(event);return updates.revokeOnline();});
-    ipcMain.handle('pocket:updates-check',event=>{authorizeUpdate(event);return updates.check();});
-    ipcMain.handle('pocket:updates-download',async event=>{
-      authorizeUpdate(event);const before=updates.status(),identity=updates.approvalIdentity();
+    ipcMain.handle('pocket:updates-check',(event,approval)=>{authorizeUpdate(event);approve(approval,'updates-check');return updates.check();});
+    ipcMain.handle('pocket:updates-download',async (event,consent)=>{
+      authorizeUpdate(event);const before=updates.status(),identity=updates.approvalIdentity();approve(consent,'updates-download:'+identity);
       if(!before.canDownload)throw new Error('Verified release download is unavailable');
       const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);
       const approval=await dialog.showMessageBox(window!,{type:'question',title:t('Software Updates'),message:t('Download the selected update package?'),detail:before.latestCompatibleVersion??'',buttons:[t('Cancel'),t('Download update')],defaultId:0,cancelId:0});
@@ -268,8 +271,8 @@ else {
       return approval.response===1?updates.download():current;
     });
     ipcMain.handle('pocket:updates-cancel',event=>{authorizeUpdate(event);return updates.cancel();});
-    ipcMain.handle('pocket:updates-install',async event=>{authorizeUpdate(event);if(!updates.status().canInstall)throw new Error('Installation requires validated portable restart support');const identity=updates.approvalIdentity();const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);const approval=await dialog.showMessageBox(window!,{type:'warning',title:t('Software Updates'),message:t('Install the verified update and restart?'),buttons:[t('Cancel'),t('Install verified update')],defaultId:0,cancelId:0});authorizeUpdate(event);if(updates.approvalIdentity()!==identity||!updates.status().canInstall)throw new Error('Update selection changed');return approval.response===1?restartForUpdate('install'):updates.status();});
-    ipcMain.handle('pocket:updates-restore',async event=>{authorizeUpdate(event);if(!updates.status().canRestore)throw new Error('No validated managed recovery version is available');const identity=updates.approvalIdentity();const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);const approval=await dialog.showMessageBox(window!,{type:'warning',title:t('Software Updates'),message:t('Restore the verified previous version?'),buttons:[t('Cancel'),t('Restore previous version')],defaultId:0,cancelId:0});authorizeUpdate(event);if(updates.approvalIdentity()!==identity||!updates.status().canRestore)throw new Error('Update selection changed');return approval.response===1?restartForUpdate('restore'):updates.status();});
+    ipcMain.handle('pocket:updates-install',async (event,consent)=>{authorizeUpdate(event);approve(consent,'updates-install:'+updates.approvalIdentity());if(!updates.status().canInstall)throw new Error('Installation requires validated portable restart support');const identity=updates.approvalIdentity();const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);const approval=await dialog.showMessageBox(window!,{type:'warning',title:t('Software Updates'),message:t('Install the verified update and restart?'),buttons:[t('Cancel'),t('Install verified update')],defaultId:0,cancelId:0});authorizeUpdate(event);if(updates.approvalIdentity()!==identity||!updates.status().canInstall)throw new Error('Update selection changed');return approval.response===1?restartForUpdate('install'):updates.status();});
+    ipcMain.handle('pocket:updates-restore',async (event,consent)=>{authorizeUpdate(event);approve(consent,'updates-restore:'+updates.approvalIdentity());if(!updates.status().canRestore)throw new Error('No validated managed recovery version is available');const identity=updates.approvalIdentity();const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);const approval=await dialog.showMessageBox(window!,{type:'warning',title:t('Software Updates'),message:t('Restore the verified previous version?'),buttons:[t('Cancel'),t('Restore previous version')],defaultId:0,cancelId:0});authorizeUpdate(event);if(updates.approvalIdentity()!==identity||!updates.status().canRestore)throw new Error('Update selection changed');return approval.response===1?restartForUpdate('restore'):updates.status();});
     ipcMain.handle('pocket:updates-import-local',async event=>{
       authorizeUpdate(event);if(!updates.status().canImportLocal)throw new Error('Personal update package import is unavailable');
       const t=(label:string)=>translate(config.preferences.language??deployment.defaultLanguage,label);
@@ -285,16 +288,16 @@ else {
       return updates.importOffline(selection.filePaths[0],institutionalUpdateContext);
     });
     ipcMain.handle('pocket:models-status',event=>{authorizeUpdate(event);return modelHub.status();});
-    ipcMain.handle('pocket:models-authorize',async event=>{
+    ipcMain.handle('pocket:models-authorize',async (event,approval)=>{
       authorizeInference(event);
-      throw new Error('Pocket is offline / Pocket fonctionne hors ligne');
+      approve(approval,'models-enable');return modelHub.authorizeOnline();
     });
     ipcMain.handle('pocket:models-revoke',event=>{authorizeInference(event);return modelHub.revokeOnline();});
-    ipcMain.handle('pocket:models-search',(event,query)=>{authorizeInference(event);return modelHub.search(query);});
-    ipcMain.handle('pocket:models-inspect',(event,repo)=>{authorizeInference(event);return modelHub.inspect(repo);});
-    ipcMain.handle('pocket:models-download',(event,id)=>{authorizeInference(event);return modelHub.download(id);});
+    ipcMain.handle('pocket:models-search',(event,query,approval)=>{authorizeInference(event);approve(approval,'models-search:'+query);return modelHub.search(query);});
+    ipcMain.handle('pocket:models-inspect',(event,repo,approval)=>{authorizeInference(event);approve(approval,'models-inspect:'+repo);return modelHub.inspect(repo);});
+    ipcMain.handle('pocket:models-download',(event,id,approval)=>{authorizeInference(event);approve(approval,'models-download:'+id);return modelHub.download(id);});
     ipcMain.handle('pocket:models-pause',(event,id)=>{authorizeInference(event);return modelHub.pause(id);});
-    ipcMain.handle('pocket:models-resume',(event,id)=>{authorizeInference(event);return modelHub.resume(id);});
+    ipcMain.handle('pocket:models-resume',(event,id,approval)=>{authorizeInference(event);approve(approval,'models-resume:'+id);return modelHub.resume(id);});
     ipcMain.handle('pocket:models-cancel',(event,id)=>{authorizeInference(event);return modelHub.cancel(id);});
     ipcMain.handle('pocket:models-import',async event=>{
       authorizeUpdate(event);
@@ -351,6 +354,7 @@ else {
     ipcMain.handle('pocket:form-ai-check',(event,chat,input)=>{authorizeWorkflowIdle(event);if(documentParser.isBusy())throw new Error('Another document is being checked');return conversationService.checkForm(chat,input);});
     ipcMain.handle('pocket:form-save',(event,chat,review,text)=>{authorizeWorkflowIdle(event);return projects.saveFormReview(chat,review,text);});
     ipcMain.handle('pocket:documents-inspect',(event,chat)=>{authorizeWorkflowIdle(event);return projects.inspectDocuments(chat);});
+    ipcMain.handle('pocket:project-document-links',(event,id)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy()||inference.isBusy())throw new Error('Another local task is active');return projects.analyseDocumentLinks(id);});
     ipcMain.handle('pocket:word-save',(event,chat,message)=>{authorizeWorkflowIdle(event);return projects.saveWordDraft(chat,message);});
     ipcMain.handle('pocket:spreadsheet-inspect',(event,project,file)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.inspectSpreadsheet(project,file);});
     ipcMain.handle('pocket:report-create',(event,chat,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.createReport(chat,input);});
@@ -389,7 +393,7 @@ else {
       if(configError||!workspace.integrity())throw new Error('Managed application workspace health validation failed');
       publishManagedHealth(workspace,managedLaunch,process.pid);
       await awaitManagedAcknowledgement(workspace,managedLaunch,process.pid);
-      updates=new UpdateManager(workspace,app.getVersion(),updateTarget,APPROVED_RELEASE_PUBLIC_KEY,undefined,{slots:new UpdateSlots(workspace,updateTarget,APPROVED_RELEASE_PUBLIC_KEY),runId:managedLaunch.runId});
+      updates=new UpdateManager(workspace,app.getVersion(),updateTarget,APPROVED_RELEASE_PUBLIC_KEY,new GitHubReleaseTransport(fetch),{slots:new UpdateSlots(workspace,updateTarget,APPROVED_RELEASE_PUBLIC_KEY),runId:managedLaunch.runId});
       window.show();
     }
     timer = setInterval(() => {

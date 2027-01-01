@@ -10,7 +10,7 @@ import type {EngineMessage,InferenceSettings,InferenceTimings,LocalModel} from '
 export interface OwnedOllamaTransport {
   blobExists(digest:string,signal:AbortSignal):Promise<boolean>;
   uploadBlob(digest:string,absoluteVerifiedFile:string,signal:AbortSignal):Promise<void>;
-  request(route:'/api/create'|'/api/show'|'/api/chat'|'/api/ps'|'/api/tags',body:unknown,signal:AbortSignal):Promise<unknown>;
+  request(route:'/api/create'|'/api/show'|'/api/chat'|'/api/embed'|'/api/ps'|'/api/tags',body:unknown,signal:AbortSignal):Promise<unknown>;
   stream(route:'/api/chat',body:unknown,signal:AbortSignal):Promise<AsyncIterable<Uint8Array>>;
 }
 export type OllamaImportPlan={
@@ -42,6 +42,7 @@ export async function importManagedOllamaModel(workspace:Workspace,relativePath:
   if(!fs.existsSync(workspace.resolve(relativePath,true)))throw new Error('Managed GGUF missing from USB / Fichier GGUF absent de la clé USB');
   const model=await inspectModel(workspace,relativePath,true,signal);
   if(model.sha256!==expectedDigest)throw new Error('Managed GGUF integrity mismatch / Intégrité GGUF incorrecte');
+  if(model.embeddingOnly)throw new Error('An embedding model cannot be loaded for chat');
   const file=workspace.resolve(path.posix.dirname(relativePath)+'/Modelfile');
   if(fs.statSync(file).size>32768)throw new Error('Modelfile exceeds bound');
   const parameters=parseGeneratedModelfile(fs.readFileSync(file,'utf8'),model);
@@ -107,4 +108,31 @@ export async function readOllamaStream(source:AsyncIterable<Uint8Array>,onDelta:
 export function ollamaChat(transport:OwnedOllamaTransport,plan:OllamaImportPlan,messages:EngineMessage[],signal:AbortSignal,maxTokens=256,gpuLayers=0,settings?:InferenceSettings):Promise<AsyncIterable<Uint8Array>>{
   if(!messages.length||messages.at(-1)?.role!=='user'||messages.some(message=>!['system','user','assistant'].includes(message.role)||typeof message.content!=='string')||messages.reduce((sum,message)=>sum+Buffer.byteLength(message.content),0)>24000||!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>512)throw new Error('Invalid local conversation');
   return transport.stream('/api/chat',{model:plan.name,messages,stream:true,keep_alive:'5m',options:{...runnerOptions(plan,gpuLayers,settings),stop:plan.parameters.stop,num_predict:maxTokens}},signal);
+}
+
+/** Only the already verified local model is eligible; never pull a model or use a remote endpoint. */
+export async function ollamaEmbed(transport:OwnedOllamaTransport,plan:OllamaImportPlan,input:string[],signal:AbortSignal,settings?:InferenceSettings):Promise<number[][]>{
+  if(!input.length||input.length>8||input.some(text=>typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>2048))throw new Error('Invalid bounded embedding input');
+  const result=asObject(await transport.request('/api/embed',{model:plan.name,input,truncate:false,keep_alive:'5m',options:runnerOptions(plan,settings?.gpuLayers??0,settings)},signal));
+  const vectors=result.embeddings;
+  if(!Array.isArray(vectors)||vectors.length!==input.length)throw new Error('Invalid local embedding response');
+  const dimension=Array.isArray(vectors[0])?vectors[0].length:0;
+  if(dimension<8||dimension>4096||vectors.some(vector=>!Array.isArray(vector)||vector.length!==dimension||vector.some(value=>typeof value!=='number'||!Number.isFinite(value))||!vector.some(value=>value!==0)))throw new Error('Invalid local embedding vectors');
+  return vectors as number[][];
+}
+
+export async function importManagedEmbeddingModel(workspace:Workspace,reference:{relativePath:string;sha256:string},transport:OwnedOllamaTransport,signal:AbortSignal):Promise<OllamaImportPlan>{
+  if(workspace.deploymentProfile!=='personal'||!/^models\/hub-[a-f0-9]{32}\/model\.gguf$/.test(reference.relativePath)||!/^[a-f0-9]{64}$/.test(reference.sha256))throw new Error('A registered local embedding GGUF is required');
+  const model=await inspectModel(workspace,reference.relativePath,true,signal);
+  if(!model.embeddingOnly||model.sha256!==reference.sha256||model.sizeBytes>512*1024**2)throw new Error('Embedding GGUF integrity or architecture mismatch');
+  const digest='sha256:'+reference.sha256,name='pocket-embed-'+reference.sha256.slice(0,32)+':verified';
+  const parameters={num_ctx:Math.min(512,model.contextLength),temperature:0,stop:[]};
+  if(!await transport.blobExists(digest,signal)){
+    if(workspace.availableBytes()<model.sizeBytes+128*1024**2)throw new Error('Insufficient portable space for embedding model');
+    await transport.uploadBlob(digest,workspace.resolve(reference.relativePath),signal);
+    if(!await transport.blobExists(digest,signal))throw new Error('Embedding model blob unavailable');
+  }
+  const created=asObject(await transport.request('/api/create',{model:name,files:{'model.gguf':digest},parameters,stream:false},signal));
+  if(created.status!=='success')throw new Error('Embedding model registration failed');
+  return {model,name,digest,parameters};
 }

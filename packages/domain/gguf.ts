@@ -10,7 +10,8 @@ const scalarSizes: Record<number, number> = { 0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10
 // Block length and byte size for the GGML weight types accepted in this increment.
 const tensorTypes: Record<number, [number, number]> = { 0:[1,4],1:[1,2],2:[32,18],3:[32,20],6:[32,22],7:[32,24],8:[32,34],10:[256,84],11:[256,110],12:[256,144],13:[256,176],14:[256,210] };
 const quantization: Record<number, string> = { 0:'F32',1:'F16',2:'Q4_0',3:'Q4_1',7:'Q8_0',8:'Q5_0',9:'Q5_1',10:'Q2_K',11:'Q3_K_S',12:'Q3_K_M',13:'Q3_K_L',14:'Q4_K_S',15:'Q4_K_M',16:'Q5_K_S',17:'Q5_K_M',18:'Q6_K' };
-const supportedArchitecture = new Set(['qwen2','llama']);
+const embeddingArchitectures = new Set(['bert','nomic-bert']);
+const supportedArchitecture = new Set(['qwen2','llama',...embeddingArchitectures]);
 
 class Reader {
   private readonly buffer: Buffer;
@@ -112,14 +113,16 @@ export function parseGguf(header: Buffer, size: number, relativePath: string, sh
   const keyLength=integer(get('attention.key_length')??embedding/heads,1,4096,'key length');
   const valueLength=integer(get('attention.value_length')??embedding/heads,1,4096,'value length');
   const chatTemplate=typeof metadata.get('tokenizer.chat_template') === 'string' && Boolean(metadata.get('tokenizer.chat_template'));
-  if (!chatTemplate) throw new Error('Instruct GGUF chat template is required for Phase 03');
+  const embeddingOnly=embeddingArchitectures.has(architecture);
+  if(embeddingOnly&&(shard||size>512*1024**2))throw new Error('Embedding GGUF must be a single file of at most 512 MiB');
+  if (!chatTemplate&&!embeddingOnly) throw new Error('Instruct GGUF chat template is required for Phase 03');
   const stopTokens:string[]=[];
   if(tokenArrayPosition!==null){
     const ids=new Set(['eos','eot','eom'].map(name=>metadata.get('tokenizer.ggml.'+name+'_token_id')).filter((value):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0));
     const tokens=new Reader(header);tokens.position=tokenArrayPosition;
     if(tokens.u32()===8){const count=tokens.u64();for(let i=0;i<count;i++){const token=tokens.string(ids.has(i));if(ids.has(i)&&token&&token.length<=256&&!stopTokens.includes(token))stopTokens.push(token);}}
   }
-  return {id:relativePath,relativePath,name:label(metadata.get('general.name'),relativePath.split('/').at(-1)??'GGUF'),architecture,quantization:quant,sizeBytes:size,parameters,contextLength,layers,kvHeads,keyLength,valueLength,chatTemplate,templateText:String(metadata.get('tokenizer.chat_template')),stopTokens,sha256:null,...(shardInfo?{shard:shardInfo}:{})};
+  return {id:relativePath,relativePath,name:label(metadata.get('general.name'),relativePath.split('/').at(-1)??'GGUF'),architecture,quantization:quant,sizeBytes:size,parameters,contextLength,layers,kvHeads,keyLength,valueLength,chatTemplate,...(embeddingOnly?{embeddingOnly:true}:{}),...(chatTemplate?{templateText:String(metadata.get('tokenizer.chat_template'))}:{}),stopTokens,sha256:null,...(shardInfo?{shard:shardInfo}:{})};
 }
 
 export async function inspectModel(workspace: Workspace, relativePath: string, hash = false, signal?: AbortSignal, shard?:ShardInspection): Promise<LocalModel> {

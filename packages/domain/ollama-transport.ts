@@ -12,7 +12,7 @@ class LoopbackOllamaTransport implements OwnedOllamaTransport{
     this.port=port;this.key=key;
   }
   protected send(method:string,route:string,signal:AbortSignal,body?:unknown,key:string|null=this.key,file?:string):Promise<IncomingMessage>{
-    if(!/^\/api\/(tags|show|create|chat|ps|version)$/.test(route)&&!/^\/api\/blobs\/sha256:[a-f0-9]{64}$/.test(route))throw new Error('Unsupported local Ollama route');
+    if(!/^\/api\/(tags|show|create|chat|embed|ps|version)$/.test(route)&&!/^\/api\/blobs\/sha256:[a-f0-9]{64}$/.test(route))throw new Error('Unsupported local Ollama route');
     const payload=body===undefined?undefined:JSON.stringify(body);
     return new Promise((resolve,reject)=>{
       const req=http.request({hostname:'127.0.0.1',port:this.port,path:route,method,agent:false,signal,headers:{...(key?{Authorization:'Bearer '+key}:{}),...(payload!==undefined?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{}),...(file?{'Content-Type':'application/octet-stream','Content-Length':fs.statSync(file).size}:{})}},resolve);
@@ -29,7 +29,7 @@ class LoopbackOllamaTransport implements OwnedOllamaTransport{
   async uploadBlob(digest:string,absoluteVerifiedFile:string,signal:AbortSignal):Promise<void>{
     this.requireVerified();const response=await this.send('POST','/api/blobs/'+digest,signal,undefined,this.key,absoluteVerifiedFile);const status=response.statusCode;response.destroy();if(status!==201&&status!==200)throw new Error('Ollama blob upload failed ('+status+')');
   }
-  async request(route:'/api/create'|'/api/show'|'/api/chat'|'/api/ps'|'/api/tags',body:unknown,signal:AbortSignal):Promise<unknown>{
+  async request(route:'/api/create'|'/api/show'|'/api/chat'|'/api/embed'|'/api/ps'|'/api/tags',body:unknown,signal:AbortSignal):Promise<unknown>{
     this.requireVerified();const response=await this.send(route==='/api/ps'||route==='/api/tags'?'GET':'POST',route,signal,body);
     try{
       let bytes=0;const chunks:Buffer[]=[];for await(const chunk of response){const buffer=Buffer.from(chunk);bytes+=buffer.length;if(bytes>2*1024**2)throw new Error('Local Ollama response exceeds limit');chunks.push(buffer);}

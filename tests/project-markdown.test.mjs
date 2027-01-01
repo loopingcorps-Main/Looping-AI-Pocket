@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID,createHash} from 'node:crypto';
+import {Workspace} from '../packages/domain/workspace.ts';
+import {PersonalVault} from '../packages/domain/personal-vault.ts';
+import {ProjectStore} from '../packages/domain/projects.ts';
+import {ConversationService} from '../packages/domain/conversation-service.ts';
+
+async function fixture(t){
+  fs.mkdirSync('test-output',{recursive:true});
+  const root=fs.mkdtempSync(path.resolve('test-output/markdown-controlled-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(root,'pocket.manifest.json'),JSON.stringify({formatVersion:1,workspaceId:randomUUID(),deploymentProfile:'personal'}));
+  const ws=new Workspace(root);ws.initialize();
+  const vault=new PersonalVault(ws);await vault.unlock('Fictional-Markdown-Test-42','Fictional-Markdown-Test-42');
+  return {ws,vault,store:new ProjectStore(ws)};
+}
+function upload(ws,store,project,chat,name,bytes){
+  const dir='temp/browser-full/import/'+randomUUID();ws.createDirectory(dir);
+  const relative=dir+'/'+name;ws.writeProtectedFile(relative,bytes,true);
+  return store.importFiles(project.id,chat.id,[ws.resolve(relative)],true).projects.find(p=>p.id===project.id).documents.at(-1);
+}
+
+test('encrypted browser Markdown upload is attached and supplied to the normal local chat at 1024 tokens',async t=>{
+  const {ws,vault,store}=await fixture(t);
+  const project=store.createProject('Fictional Cedar').projects[0],chat=project.conversations[0];
+  const bytes=Buffer.from('# Project briefing\n\nThe fictional Cedar facility code is QUARTZ-728.\n');
+  const file=upload(ws,store,project,chat,'briefing.md',bytes);
+  assert.ok(ws.isEncryptedFile(file.relativePath));
+  assert.deepEqual(ws.readProtectedFile(file.relativePath,1024**2),bytes);
+  assert.ok(store.list().projects[0].conversations[0].attachmentIds.includes(file.id));
+  const state={state:'ready',activeModel:{id:'models/fixture.gguf'},settings:{context:1024},engine:'ollama'};
+  let received;
+  const local={status:()=>state,generateConversation:async(id,messages)=>{
+    assert.equal(id,chat.id);received=messages;
+    return {...state,generation:'complete',response:'The facility code is QUARTZ-728 [S1].'};
+  }};
+  const service=new ConversationService(store,local,()=>state.activeModel.id,()=>false);
+  const result=await service.send(chat.id,'What is the fictional facility code?');
+  assert.match(JSON.stringify(received),/QUARTZ-728/);
+  const response=result.projects[0].conversations[0].messages.at(-1);
+  assert.ok(response.sources.some(s=>s.fileName==='briefing.md'&&s.text.includes('QUARTZ-728')&&s.sha256===createHash('sha256').update(bytes).digest('hex')));
+  assert.match(response.text,/QUARTZ-728/);
+  const inspected=await store.inspectDocuments(chat.id);
+  assert.ok(inspected.projects[0].conversations[0].messages.at(-1).sources.some(s=>s.locator.includes('Line 3')&&s.text.includes('QUARTZ-728')));
+  vault.lock();
+});
+
+test('Markdown lookups include later relevant lines and remain scoped to explicit chat attachments',async t=>{
+  const {ws,vault,store}=await fixture(t);
+  const project=store.createProject('Fictional A').projects[0],chat=project.conversations[0];
+  const content=Array.from({length:140},(_,i)=>`- Routine entry ${i+1}`).join('\n')+'\n\n## Delivery sequence\nThe delivery sequence is COPPER-931.\n';
+  const file=upload(ws,store,project,chat,'log.markdown',Buffer.from(content));
+  const other=store.createProject('Fictional B').projects.find(p=>p.name==='Fictional B');
+  const otherFile=upload(ws,store,other,other.conversations[0],'private.md',Buffer.from('Delivery sequence is OTHER-PROJECT-SECRET.'));
+  const sources=await store.attachmentSources(chat.id,'What is the delivery sequence?');
+  assert.ok(sources.sources.some(s=>s.fileId===file.id&&s.text.includes('COPPER-931')));
+  assert.ok(!JSON.stringify(sources).includes('OTHER-PROJECT-SECRET'));
+  store.addMessage(chat.id,'What is the delivery sequence?');
+  assert.match(JSON.stringify(store.conversationContext(chat.id,'send',1024,sources).messages),/COPPER-931/);
+  const newChat=store.createConversation(project.id).projects.find(p=>p.id===project.id).conversations.at(-1);
+  assert.equal((await store.attachmentSources(newChat.id,'delivery sequence')).sources.length,0);
+  assert.throws(()=>store.attachExisting(newChat.id,otherFile.id));
+  store.attachExisting(newChat.id,file.id);
+  assert.ok((await store.attachmentSources(newChat.id,'delivery sequence')).sources.some(s=>s.text.includes('COPPER-931')));
+  vault.lock();
+});
+
+test('Markdown invalid UTF-8 and empty documents are reported instead of masquerading as readable sources',async t=>{
+  const {ws,vault,store}=await fixture(t);
+  const project=store.createProject('Fictional invalid').projects[0],chat=project.conversations[0];
+  upload(ws,store,project,chat,'invalid.md',Buffer.from([0xff,0xfe,0,0]));
+  upload(ws,store,project,chat,'empty.markdown',Buffer.from('\n  \r\n'));
+  const extracted=await store.attachmentSources(chat.id,'read the documents');
+  assert.equal(extracted.sources.length,0);
+  assert.ok(extracted.warnings.some(w=>w.startsWith('invalid.md:')));
+  assert.ok(extracted.warnings.some(w=>w.startsWith('empty.markdown:')&&w.includes('no extracted text')));
+  vault.lock();
+});
+
+test('Markdown limits and control characters are explicit, with accurate mixed-newline locators',async t=>{
+  const {ws,vault,store}=await fixture(t);
+  const project=store.createProject('Fictional limits').projects[0],chat=project.conversations[0];
+  const mixed=upload(ws,store,project,chat,'Mixed.MD',Buffer.from('# Notes\r\n\rItem code BRONZE-999\n'));
+  upload(ws,store,project,chat,'binary.md',Buffer.from('Not really text\0'));
+  upload(ws,store,project,chat,'large.md',Buffer.alloc(1024**2+1,65));
+  upload(ws,store,project,chat,'lines.md',Buffer.from('Routine\n'.repeat(4001)+'UNEXAMINED-MARKER'));
+  const extracted=await store.attachmentSources(chat.id,'Item code BRONZE-999');
+  assert.ok(extracted.sources.some(s=>s.fileId===mixed.id&&s.locator==='Line 3'&&s.text.includes('BRONZE-999')));
+  assert.ok(extracted.warnings.some(w=>w.startsWith('binary.md:')&&w.includes('control characters')));
+  assert.ok(extracted.warnings.some(w=>w.startsWith('large.md:')&&w.includes('analysis size')));
+  assert.ok(extracted.warnings.some(w=>w.startsWith('lines.md:')&&w.includes('extraction was limited')));
+  assert.ok(!JSON.stringify(extracted.sources).includes('UNEXAMINED-MARKER'));
+  vault.lock();
+});

@@ -1,7 +1,8 @@
 import type {ChatSnapshot} from '../contracts/projects.ts';
 import type {InferenceCoordinator} from './inference-coordinator.ts';
 import type {ProjectStore,AttachmentAnalysis} from './projects.ts';
-import type {InferenceStatus} from '../contracts/inference.ts';
+import type {EmbeddingModelReference,InferenceStatus} from '../contracts/inference.ts';
+import type {EmbeddingProvider} from './semantic-retrieval.ts';
 import {reviewCitations} from './citation-review.ts';
 import {presentFormCheck} from './form-review.ts';
 
@@ -12,8 +13,9 @@ export class ConversationService {
   private readonly selectedModel:()=>string|null;
   private readonly closing:()=>boolean;
   private readonly validated?:(result:InferenceStatus)=>void;
-  constructor(projects:ProjectStore,inference:InferenceCoordinator,selectedModel:()=>string|null,closing:()=>boolean=()=>false,validated?:(result:InferenceStatus)=>void){
-    this.projects=projects;this.inference=inference;this.selectedModel=selectedModel;this.closing=closing;this.validated=validated;
+  private readonly embeddingModel?:()=>EmbeddingModelReference|null;
+  constructor(projects:ProjectStore,inference:InferenceCoordinator,selectedModel:()=>string|null,closing:()=>boolean=()=>false,validated?:(result:InferenceStatus)=>void,embeddingModel?:()=>EmbeddingModelReference|null){
+    this.projects=projects;this.inference=inference;this.selectedModel=selectedModel;this.closing=closing;this.validated=validated;this.embeddingModel=embeddingModel;
   }
   private available(conversationId:unknown){
     const state=this.inference.status(),selected=this.projects.projectModel(conversationId)??this.selectedModel();
@@ -57,7 +59,9 @@ export class ConversationService {
     const state=this.available(conversationId);
     if(!state?.activeModel||!state.settings||!state.engine)throw new Error('Load a verified local model before generating a response');
     const initial=this.projects.conversationContext(conversationId,mode,state.settings.context,undefined,!workflow);
-    const documents=workflow?.documents??await this.projects.attachmentSources(conversationId,initial.prompt);
+    const candidate=!workflow?this.embeddingModel?.():null;
+    const embedding:EmbeddingProvider|undefined=candidate?(work,signal)=>this.inference.withEmbeddings(candidate,work,signal):undefined;
+    const documents=workflow?.documents??await this.projects.attachmentSources(conversationId,initial.prompt,undefined,false,embedding);
     workflow?.signal.throwIfAborted();
     const context=this.projects.conversationContext(conversationId,mode,state.settings.context,documents,!workflow,workflow?.translation);
     if(context.anchor!==initial.anchor)throw new Error('Conversation changed during document analysis');

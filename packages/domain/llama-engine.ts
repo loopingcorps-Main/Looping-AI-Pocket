@@ -128,7 +128,7 @@ export class LocalLlamaEngine {
   private temperature=0.3;
   async load(modelId:string,backend:BackendId,hardware:HardwareSnapshot,profile:PerformanceProfile,expectedDigest?:string|null,configuration?:{context:number;temperature:number}):Promise<InferenceStatus>{
     this.allowed(); if(this.loading||this.generating||this.stopping||this.scanning||this.process)throw new Error('Unload the active engine before loading another model');
-    const existing=this.statusValue.models.find(model=>model.id===modelId);if(!existing)throw new Error('Scan and select a local GGUF model first');
+    const existing=this.statusValue.models.find(model=>model.id===modelId);if(!existing||existing.embeddingOnly)throw new Error('Scan and select a local chat GGUF model first');
     const controller=this.loadingAbort=new AbortController();this.statusValue={...this.statusValue,state:'verifying',error:null,activeModel:null,settings:null,acceleration:'unverified',offloadedLayers:null,prompt:'',response:'',timings:emptyTimings(),generation:'idle'};
     this.loading=this.loadInternal(existing.relativePath,backend,hardware,profile,controller.signal,expectedDigest,configuration);
     try{await this.loading;}finally{this.loading=null;this.loadingAbort=null;}
@@ -140,6 +140,7 @@ export class LocalLlamaEngine {
       if(this.engineId==='llamafile'&&backend!=='CPU')throw new Error('The pinned llamafile thin runtime is CPU-only');
       this.verified.delete(backend);const runtime=this.engineId==='llamafile'?await verifyLlamafile(this.workspace,signal):await verifyRuntime(this.workspace,backend,signal);this.verified.add(backend);signal.throwIfAborted();
       const model=await inspectModel(this.workspace,relativePath,true,signal);
+      if(model.embeddingOnly)throw new Error('Embedding model cannot be loaded for chat');
       if(expectedDigest&&model.sha256!==expectedDigest)throw new Error('Managed model SHA-256 mismatch');
       if(relativePath.endsWith('qwen2.5-1.5b-instruct-q4_k_m.gguf')&&model.sha256!==EXPECTED_QWEN_SHA256)throw new Error('Approved Qwen model SHA-256 mismatch');
       this.statusValue.models=this.statusValue.models.map(item=>item.id===model.id?model:item);

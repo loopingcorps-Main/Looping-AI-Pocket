@@ -191,3 +191,21 @@ test('external download client rejects unexpected redirects',async()=>{
   finally{globalThis.fetch=original;}
 });
 test('new model manager labels have French translations',()=>{for(const label of ['Recommended models','Search Hugging Face','Import local GGUF','Model name or Hugging Face URL','Manage models','Inference blocked'])assert.notEqual(translate('fr',label),label);});
+
+test('explicit real Hugging Face transport is separately approved, never automatically contacts the service, and honours strict offline',async t=>{
+  const ws=workspace(t);let calls=0;
+  const transport=new HuggingFaceTransport(async(url,opts)=>{
+    calls++;assert.equal(opts.credentials,'omit');assert.match(String(url),/^https:\/\/huggingface\.co\/api\/models\//);
+    return Response.json(metadata(gguf()));
+  });
+  const hub=manager(ws,transport);assert.equal(hub.status().online,false);
+  await assert.rejects(hub.inspect(repo),/Authorize/);assert.equal(calls,0);
+  const old=process.env.POCKET_STRICT_OFFLINE;
+  try{process.env.POCKET_STRICT_OFFLINE='1';assert.throws(()=>hub.authorizeOnline(),/Strict offline/);}
+  finally{if(old===undefined)delete process.env.POCKET_STRICT_OFFLINE;else process.env.POCKET_STRICT_OFFLINE=old;}
+  hub.authorizeOnline();assert.equal(calls,0);
+  const [candidate]=await hub.inspect(repo);assert.equal(candidate.repository,repo);assert.equal(calls,1);
+  await hub.revokeOnline();assert.equal(hub.status().online,false);
+  assert.throws(()=>hub.download(candidate.id),/Authorize/);assert.equal(calls,1);
+  await hub.shutdown();
+});

@@ -63,7 +63,7 @@ export function parseRepository(input:unknown,requested:string):HubModel[]{
     const unique=new Set(group.map(file=>file.path.toLowerCase())).size===group.length;
     const bytes=group.reduce((sum,file)=>sum+file.bytes,0);
     const quantization=name.match(/(?:IQ[1-4]_[A-Z0-9_]+|Q[2-8](?:_[A-Z0-9]+)+|F16|F32|BF16)/i)?.[0]?.toUpperCase()??'Unknown';
-    const blocked=!complete||!unique?'Incomplete or duplicate GGUF shards':bytes>MAX_MODEL_BYTES?'Model exceeds supported size':architecture&&!['qwen2','llama'].includes(architecture)?'Unsupported architecture':null;
+    const blocked=!complete||!unique?'Incomplete or duplicate GGUF shards':bytes>MAX_MODEL_BYTES?'Model exceeds supported size':architecture&&['bert','nomic-bert'].includes(architecture)&&(group.length!==1||bytes>512*1024**2)?'Embedding GGUF must be a single file of at most 512 MiB':architecture&&!['qwen2','llama','bert','nomic-bert'].includes(architecture)?'Unsupported architecture':null;
     return {id:modelIdentity(requested,data.sha,group),repository:requested,revision:data.sha,architecture,license,quantization,files:group,bytes,blocked};
   });
 }
@@ -82,7 +82,8 @@ async function boundedJson(response:Response):Promise<unknown>{
 }
 export class HuggingFaceTransport implements HubTransport{
   private readonly request:typeof fetch;
-  constructor(request:typeof fetch=async()=>{throw new Error('Offline / Hors ligne');}){this.request=request;}
+  readonly onlineCapable:boolean;
+  constructor(request?:typeof fetch){this.onlineCapable=typeof request==='function';this.request=request??(async()=>{throw new Error('Offline / Hors ligne');});}
   async search(query:string,signal:AbortSignal):Promise<unknown>{
     const url=new URL(HOST+'/api/models');url.searchParams.set('search',query);url.searchParams.set('filter','gguf');url.searchParams.set('limit','30');
     return boundedJson(await this.request(url,{signal,redirect:'error',credentials:'omit'}));

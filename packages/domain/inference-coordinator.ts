@@ -1,5 +1,6 @@
 import type {BackendId,HardwareSnapshot,PerformanceProfile} from '../contracts/hardware.ts';
-import type {EngineCapability,EngineId,EngineMessage,EngineSelection,InferenceStatus} from '../contracts/inference.ts';
+import type {EmbeddingModelReference,EngineCapability,EngineId,EngineMessage,EngineSelection,InferenceStatus} from '../contracts/inference.ts';
+import type {EmbeddingSession} from './semantic-retrieval.ts';
 import {LocalLlamaEngine} from './llama-engine.ts';
 import {recommendInference,assessBackends} from './hardware.ts';
 import type {Workspace} from './workspace.ts';
@@ -14,6 +15,7 @@ export interface SharedLocalEngine {
   cancel():Promise<InferenceStatus>;
   unload():Promise<InferenceStatus>;
   clear():InferenceStatus;
+  withEmbeddings?<T>(reference:EmbeddingModelReference,work:(session:EmbeddingSession)=>Promise<T>,signal?:AbortSignal):Promise<T>;
 }
 
 export class InferenceCoordinator {
@@ -76,6 +78,11 @@ export class InferenceCoordinator {
     if(this.operation)throw new Error('Engine operation in progress');
     this.operation=true;this.conversationId=conversationId;
     try{await this.active.generateMessages(messages,maxTokens);return this.status();}finally{this.operation=false;this.conversationId=null;}
+  }
+  async withEmbeddings<T>(reference:EmbeddingModelReference,work:(session:EmbeddingSession)=>Promise<T>,signal?:AbortSignal):Promise<T>{
+    if(this.operation||!this.active.withEmbeddings)throw new Error('Semantic retrieval requires the approved local Ollama adapter');
+    this.operation=true;
+    try{return await this.active.withEmbeddings(reference,work,signal);}finally{this.operation=false;}
   }
   async cancel():Promise<InferenceStatus>{await this.active.cancel();return this.status();}
   clear():InferenceStatus{if(this.operation)throw new Error('Engine operation in progress');this.active.clear();return this.status();}

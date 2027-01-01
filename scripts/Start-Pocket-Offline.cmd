@@ -1,5 +1,6 @@
 @echo off
 setlocal
+set "POCKET_STRICT_OFFLINE=1"
 cd /d "%~dp0"
 set "POCKET_ROOT=%CD%"
 set "POCKET_NODE=%POCKET_ROOT%\runtime\node-win-x64\node.exe"

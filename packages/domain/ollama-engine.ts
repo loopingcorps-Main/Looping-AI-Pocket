@@ -1,12 +1,13 @@
 import type {BackendId,HardwareSnapshot,PerformanceProfile} from '../contracts/hardware.ts';
-import type {EngineMessage,InferenceStatus,RuntimeCandidate} from '../contracts/inference.ts';
+import type {EmbeddingModelReference,EngineMessage,InferenceStatus,RuntimeCandidate} from '../contracts/inference.ts';
 import type {Workspace} from './workspace.ts';
 import type {SharedLocalEngine} from './inference-coordinator.ts';
 import {initialInferenceStatus} from './llama-engine.ts';
 import {discoverModels} from './gguf.ts';
 import {inferenceSettings} from './llama-runtime.ts';
 import {emptyTimings} from './inference-stream.ts';
-import {importManagedOllamaModel,ollamaLoad,ollamaUnload,ollamaChat,readOllamaStream} from './ollama-import.ts';
+import {importManagedOllamaModel,importManagedEmbeddingModel,ollamaEmbed,ollamaLoad,ollamaUnload,ollamaChat,readOllamaStream} from './ollama-import.ts';
+import type {EmbeddingSession} from './semantic-retrieval.ts';
 import type {OllamaImportPlan,OwnedOllamaTransport} from './ollama-import.ts';
 
 // The supervisor verifies the official pinned runtime, owns all subprocesses
@@ -31,6 +32,7 @@ export class OllamaEngine implements SharedLocalEngine{
   private loading:Promise<InferenceStatus>|null=null;
   private controller:AbortController|null=null;
   private generating:Promise<InferenceStatus>|null=null;
+  private embeddingWork:Promise<unknown>|null=null;
   constructor(workspace:Workspace,supervisor:OllamaSupervisor,sampleHardware?:()=>HardwareSnapshot){this.workspace=workspace;this.supervisor=supervisor;this.sampleHardware=sampleHardware;}
   private allowed(){if(this.workspace.deploymentProfile!=='personal')throw new Error('Institutional inference remains locked');this.workspace.assertPresent();}
   status():InferenceStatus{
@@ -42,7 +44,7 @@ export class OllamaEngine implements SharedLocalEngine{
   async scan():Promise<InferenceStatus>{this.allowed();if(this.loading||this.generating)throw new Error('Engine operation in progress');Object.assign(this.state,await discoverModels(this.workspace));return this.status();}
   async load(id:string,backend:BackendId,hardware:HardwareSnapshot,profile:PerformanceProfile,expectedDigest?:string|null,configuration?:{context:number;temperature:number}):Promise<InferenceStatus>{
     this.allowed();if(this.loading||this.generating||this.transport||!['CPU','CUDA'].includes(backend)||!expectedDigest)throw new Error('Verified managed model and idle approved Ollama runtime required');
-    const model=this.state.models.find(item=>item.id===id);if(!model)throw new Error('Scan the model library first');
+    const model=this.state.models.find(item=>item.id===id);if(!model||model.embeddingOnly)throw new Error('Scan the chat model library first');
     this.state={...this.state,state:'verifying',error:null,activeModel:null,acceleration:'unverified'};
     const controller=new AbortController();this.controller=controller;
     const loading=(async()=>{
@@ -72,6 +74,36 @@ export class OllamaEngine implements SharedLocalEngine{
     this.loading=loading;try{return await loading;}finally{this.loading=null;this.controller=null;}
   }
   generate(prompt:string,maxTokens=256):Promise<InferenceStatus>{return this.generateMessages([{role:'user',content:prompt}],maxTokens);}
+  async withEmbeddings<T>(reference:EmbeddingModelReference,work:(session:EmbeddingSession)=>Promise<T>,external?:AbortSignal):Promise<T>{
+    this.allowed();this.workspace.requireProtectedAccess();
+    if(!this.transport||!this.plan||!this.state.settings||this.generating||this.embeddingWork||this.state.state!=='ready')throw new Error('Local embedding runtime unavailable');
+    const transport=this.transport,chat=this.plan,settings=this.state.settings,controller=new AbortController();
+    this.controller=controller;
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60000),...(external?[external]:[])]);
+    this.state.state='generating';this.state.generation='idle';
+    const task=(async()=>{
+      try{
+        const plan=await importManagedEmbeddingModel(this.workspace,reference,transport,signal);
+        const free=this.sampleHardware?.().memory.freeBytes;
+        if(free!==undefined&&(free===null||free<plan.model.sizeBytes+768*1024**2))throw new Error('Insufficient available RAM for local embedding model');
+        const session:EmbeddingSession={key:'ollama-embedding-v1:'+reference.sha256,embed:async (input,role)=>{
+          signal.throwIfAborted();this.workspace.requireProtectedAccess();
+          const passages=plan.model.architecture==='nomic-bert'?input.map(text=>(role==='query'?'search_query: ':'search_document: ')+text):input;
+          return ollamaEmbed(transport,plan,passages,signal,{...settings,backend:'CPU',context:plan.parameters.num_ctx,gpuLayers:0});
+        }};
+        const result=await work(session);signal.throwIfAborted();return result;
+      }finally{
+        // The scheduler permits only one loaded model. Restore the previously
+        // selected chat model before returning, even after retrieval fails.
+        try{
+          const loaded=await ollamaLoad(transport,chat,AbortSignal.timeout(30000),settings.gpuLayers,settings);
+          if(settings.backend==='CPU'&&loaded.sizeVram!==0||settings.backend==='CUDA'&&!(loaded.sizeVram!==null&&loaded.sizeVram>0))throw new Error('Chat placement could not be restored');
+          this.state={...this.state,state:'ready',actualModelAllocationBytes:loaded.size,actualModelVramBytes:loaded.sizeVram};
+        }catch{this.state={...this.state,state:'error',error:'Reload the chat model after embedding retrieval',activeModel:null,acceleration:'unverified'};}
+      }
+    })();
+    this.embeddingWork=task;try{return await task;}finally{this.embeddingWork=null;this.controller=null;}
+  }
   async generateMessages(messages:EngineMessage[],maxTokens=256):Promise<InferenceStatus>{
     this.allowed();if(!this.transport||!this.plan||this.generating||this.state.state!=='ready')throw new Error('Load an approved Ollama model first');
     const transport=this.transport,plan=this.plan,controller=new AbortController();this.controller=controller;
@@ -88,9 +120,9 @@ export class OllamaEngine implements SharedLocalEngine{
     })();
     this.generating=generating;try{return await generating;}finally{this.generating=null;this.controller=null;}
   }
-  async cancel():Promise<InferenceStatus>{if(this.generating){this.controller?.abort();await this.generating;await this.unload();this.state.generation='cancelled';}return this.status();}
+  async cancel():Promise<InferenceStatus>{if(this.embeddingWork){this.controller?.abort();await this.embeddingWork.catch(()=>{});this.state.generation='cancelled';}else if(this.generating){this.controller?.abort();await this.generating;await this.unload();this.state.generation='cancelled';}return this.status();}
   async unload():Promise<InferenceStatus>{
-    this.controller?.abort();await this.loading;await this.generating;
+    this.controller?.abort();await this.loading;await this.generating;await this.embeddingWork?.catch(()=>{});
     try{if(this.transport&&this.plan)await ollamaUnload(this.transport,this.plan,AbortSignal.timeout(10000));}
     finally{await this.supervisor.stop();this.transport=null;this.plan=null;this.state={...this.state,state:'stopped',error:null,activeModel:null,settings:null,enginePid:null,acceleration:'unverified',offloadedLayers:null,actualModelVramBytes:null,actualModelAllocationBytes:null};}
     return this.status();

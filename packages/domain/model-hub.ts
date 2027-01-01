@@ -29,6 +29,7 @@ function validateCandidate(model:HubModel):void{
 }
 function publicError(error:unknown,workspace:Workspace):string{return String(error instanceof Error?error.message:error).replaceAll(workspace.root,'<workspace>').slice(0,300);}
 export function configurationFor(model:LocalModel,hardware:HardwareSnapshot,profile:PerformanceProfile,repository:string|null,revision:string|null,managed=true,contextLimit?:number,temperature=0.3):ModelConfiguration{
+  if(model.embeddingOnly)return {context:Math.min(512,model.contextLength),temperature:0,chatTemplate:'embedding GGUF',stopTokens:[],settings:null,repository,revision,ollamaModelfile:null};
   let settings=null;
   const recommended=recommendInference(hardware,profile);
   try{settings=inferenceSettings(model,hardware,profile,recommended.preferredBackend,contextLimit);}catch{try{settings=inferenceSettings(model,hardware,profile,'CPU',contextLimit);}catch{/* unavailable */}}
@@ -173,7 +174,7 @@ export class ModelHub {
   isBusy():boolean{return !!(this.active||this.metadata||this.importing||this.refreshWork);}
   authorizeOnline():ModelHubStatus{
     this.personal();
-    if(this.transport instanceof HuggingFaceTransport)throw new Error('Personal offline mode: use local imports / Mode hors ligne : importation locale uniquement');
+    if(process.env.POCKET_STRICT_OFFLINE==='1'||(this.transport instanceof HuggingFaceTransport&&!this.transport.onlineCapable))throw new Error('Strict offline launch: online access is disabled / Mode strictement hors ligne');
     this.initialize();this.online=true;return this.status();
   }
   async revokeOnline():Promise<ModelHubStatus>{this.personal();this.online=false;this.metadata?.abort();await this.metadataDone;if(this.active)await this.pause(this.active.id);return this.status();}
@@ -385,7 +386,7 @@ export class ModelHub {
   async select(id:unknown):Promise<ModelHubStatus>{
     this.personal();this.initialize();if(typeof id!=='string'||id.length>260)throw new Error('Invalid model selection');
     const item=[...this.installed,...this.discovered].find(model=>model.id===id);
-    if(!item?.model||item.files.length>1||(validId(item.id)&&item.blocked))throw new Error('Model is not available to the single-file inference adapter');
+    if(!item?.model||item.model.embeddingOnly||item.files.length>1||(validId(item.id)&&item.blocked))throw new Error('Model is not available to the single-file chat inference adapter');
     const model=await inspectModel(this.workspace,item.model.relativePath,true);
     if(item.model.sha256&&model.sha256!==item.model.sha256)throw new Error('Installed model integrity mismatch');
     if(!validId(item.id)){item.model=model;item.integrity='local-sha256';item.blocked=null;item.configuration=configurationFor(model,this.hardware(),this.profile(),null,null,false);}
@@ -397,6 +398,12 @@ export class ModelHub {
     if(item?.files.length===1&&item.model?.sha256)return item.model.sha256;
     if(/^models\/hub-[a-f0-9]{32}\//.test(relativePath))throw new Error('Managed model registration or integrity record is unavailable');
     return null;
+  }
+  embeddingCandidate():import('../contracts/inference.ts').EmbeddingModelReference|null{
+    if(this.workspace.deploymentProfile!=='personal')return null;
+    this.initialize();
+    const model=this.installed.find(item=>!item.blocked&&item.files.length===1&&item.model?.embeddingOnly&&item.model.sha256&&item.model.sizeBytes<=512*1024**2)?.model;
+    return model?.sha256?{relativePath:model.relativePath,sha256:model.sha256}:null;
   }
   recordInferenceValidation(result:InferenceStatus):void{
     this.personal();this.initialize();
@@ -425,7 +432,7 @@ export class ModelHub {
     this.personal();this.initialize();
     if(this.active||this.importing||this.refreshWork||!validId(id)||typeof context!=='number'||!Number.isSafeInteger(context)||context<256||typeof temperature!=='number'||!Number.isFinite(temperature)||temperature<0||temperature>2)throw new Error('Invalid model configuration');
     const item=this.installed.find(model=>model.id===id);
-    if(!item?.model||item.files.length!==1||item.blocked||context>item.model.contextLength||context>recommendInference(this.hardware(),this.profile()).contextTokens)throw new Error('Context exceeds the proposed measured hardware budget');
+    if(!item?.model||item.model.embeddingOnly||item.files.length!==1||item.blocked||context>item.model.contextLength||context>recommendInference(this.hardware(),this.profile()).contextTokens)throw new Error('Context exceeds the proposed measured hardware budget or model is not a chat model');
     const configuration=configurationFor(item.model,this.hardware(),this.profile(),item.configuration.repository,item.configuration.revision,true,context,temperature);
     if(!configuration.settings)throw new Error('Model configuration exceeds available memory');
     const directory='models/hub-'+item.id;

@@ -1,3 +1,4 @@
+import type {OnlineApproval} from './online-consent.ts';
 export const UPDATE_REPOSITORY='loopingcorps-Main/Looping-AI-Pocket';
 export interface UpdateCandidate {
   version:string;
@@ -16,6 +17,8 @@ export interface UpdateStatus {
   phase:'idle'|'checking'|'available'|'no-update'|'downloading'|'verified'|'installing'|'installed'|'restoring'|'restored'|'error'|'blocked';
   downloadedBytes:number;
   totalBytes:number|null;
+  candidateBytes?:number|null;
+  approvalIdentity?:string;
   message:string|null;
   onlineAuthorized:boolean;
   canCheck:boolean;
@@ -31,13 +34,13 @@ export interface UpdateStatus {
 }
 export interface UpdatesAPI {
   status():Promise<UpdateStatus>;
-  authorizeOnline():Promise<UpdateStatus>;
+  authorizeOnline(approval:OnlineApproval):Promise<UpdateStatus>;
   revokeOnline():Promise<UpdateStatus>;
-  check():Promise<UpdateStatus>;
-  download():Promise<UpdateStatus>;
+  check(approval:OnlineApproval):Promise<UpdateStatus>;
+  download(approval:OnlineApproval):Promise<UpdateStatus>;
   cancel():Promise<UpdateStatus>;
-  install():Promise<UpdateStatus>;
-  restore():Promise<UpdateStatus>;
+  install(approval:OnlineApproval):Promise<UpdateStatus>;
+  restore(approval:OnlineApproval):Promise<UpdateStatus>;
   importOffline():Promise<UpdateStatus>;
   importLocal():Promise<UpdateStatus>;
 }
