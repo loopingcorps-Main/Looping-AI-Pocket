@@ -369,7 +369,7 @@ else {
     ipcMain.handle('pocket:workflows-run',(event,id)=>{authorizeInference(event);if(conversationService.isBusy())throw new Error('A chat request is running');return workflows.run(id);});
     ipcMain.handle('pocket:workflows-approve',(event,id)=>{authorizeWorkflowIdle(event);return workflows.approve(id);});
     ipcMain.handle('pocket:workflows-cancel',(event,id)=>{authorizeInference(event);return workflows.cancel(id);});
-    ipcMain.handle('pocket:inference-status', event => { authorizeInference(event); return {...inference.status(),companion:projects.activity.snapshot()}; });
+    ipcMain.handle('pocket:inference-status', event => { authorizeInference(event); return {...inference.status(),companion:projects.activity.snapshot(),documentProgress:workspace.isProtectedStorageUnlocked()?conversationService.progress():null}; });
     ipcMain.handle('pocket:inference-scan', event => { authorizeWorkflowIdle(event); return inference.scan(); });
     ipcMain.handle('pocket:inference-load', async (event, modelId: unknown, backend: unknown, engine:unknown='llama.cpp') => {
       authorizeWorkflowIdle(event);

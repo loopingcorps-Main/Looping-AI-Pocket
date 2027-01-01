@@ -36,7 +36,7 @@ function readCache(workspace:Workspace,relative:string,model:string,sha256:strin
 /** Rerank actual excerpts, not generated summaries. Existing lexical ranking is
  * retained for unindexed excerpts and is the fallback on errors. Cache is per
  * project/file, tied to the current source digest and embedding model identity. */
-export async function semanticRank(workspace:Workspace,folder:string,query:string,candidates:DocumentSource[],lexical:(source:DocumentSource)=>number,session:EmbeddingSession,signal?:AbortSignal):Promise<{ranked:DocumentSource[];limited:boolean}>{
+export async function semanticRank(workspace:Workspace,folder:string,query:string,candidates:DocumentSource[],lexical:(source:DocumentSource)=>number,session:EmbeddingSession,signal?:AbortSignal,onProgress?:(progress:{queryEmbedded?:boolean;vectorsCreated?:number;vectorsCached?:number;vectorsPlanned?:number})=>void):Promise<{ranked:DocumentSource[];limited:boolean}>{
   if(!workspace.isProtectedStorageUnlocked())throw new Error('Unlock encrypted storage for semantic retrieval');
   if(!/^projects\/[^/]+$/.test(folder)||!/^ollama-embedding-v1:[a-f0-9]{64}$/.test(session.key))throw new Error('Invalid semantic index scope');
   if(!candidates.length||!query.trim())return {ranked:candidates,limited:false};
@@ -44,7 +44,7 @@ export async function semanticRank(workspace:Workspace,folder:string,query:strin
   check();
   const queryText=Buffer.byteLength(query)<=1900?query:query.slice(0,475);
   const vectors=await session.embed([queryText],'query');if(vectors.length!==1)throw new Error('Invalid semantic query response');
-  const queryVector=unit(vectors[0]);check();
+  const queryVector=unit(vectors[0]);check();onProgress?.({queryEmbedded:true});
   const groups=new Map<string,DocumentSource[]>();
   for(const source of candidates){if(!/^[a-f0-9-]{36}$/.test(source.fileId)||!/^[a-f0-9]{64}$/.test(source.sha256))throw new Error('Invalid source identity');const group=groups.get(source.fileId)??[];group.push(source);groups.set(source.fileId,group);}
   const cached=new Map<DocumentSource,number[]>(),pending:DocumentSource[]=[];
@@ -62,6 +62,7 @@ export async function semanticRank(workspace:Workspace,folder:string,query:strin
     for(let i=0;i<slots&&remaining.length;i++)selected.add(remaining[Math.floor(i*remaining.length/slots)]);
     pending.push(...selected);
   }
+  onProgress?.({vectorsCached:cached.size,vectorsPlanned:pending.length,vectorsCreated:0});
   for(let i=0;i<pending.length;i+=BATCH){
     check();const batch=pending.slice(i,i+BATCH),vectors=await session.embed(batch.map(source=>source.text),'document');
     if(vectors.length!==batch.length)throw new Error('Invalid semantic batch response');check();
@@ -70,6 +71,7 @@ export async function semanticRank(workspace:Workspace,folder:string,query:strin
       cached.set(source,vector);const record=records.get(source.fileId)!;
       record.cache.entries[identity(source)]=encode(vector);record.dirty=true;
     }
+    onProgress?.({vectorsCreated:Math.min(i+BATCH,pending.length)});
   }
   check();
   for(const {cache,relative,dirty} of records.values())if(dirty){

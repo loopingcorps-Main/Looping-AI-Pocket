@@ -114,7 +114,7 @@ export class BrowserPersonalServices {
       'workflows-list':guard(chat=>this.workflows.list(chat)),'workflows-prepare':idle((chat,recipe,instruction)=>this.workflows.prepare(chat,recipe,instruction)),
       'workflows-run':guard(id=>{if(this.conversations.isBusy()||this.projects.isDocumentLinkScanBusy())throw new Error('Another local task is active');return this.workflows.run(id);}),
       'workflows-approve':idle(id=>this.workflows.approve(id)),'workflows-cancel':guard(id=>this.workflows.cancel(id)),
-      'inference-status':guard(()=>({...this.inference.status(),companion:this.projects.activity.snapshot()})),'inference-scan':idle(()=>this.inference.scan()),
+      'inference-status':guard(()=>({...this.inference.status(),companion:this.projects.activity.snapshot(),documentProgress:this.workspace.isProtectedStorageUnlocked()?this.conversations.progress():null})),'inference-scan':idle(()=>this.inference.scan()),
       'inference-load':idle(async(id,backend,selection='automatic')=>{
         if(typeof id!=='string'||id.length>512||!['CPU','CUDA','Vulkan','Metal'].includes(backend)||!['automatic','llama.cpp','llamafile','ollama'].includes(selection))throw new Error('Invalid inference selection');
         const result=await this.inference.load(id,backend as BackendId,this.status().hardware,this.config.preferences.performanceProfile??'automatic',this.hub.expectedDigest(id),this.hub.configuration(id),selection as EngineSelection);this.hub.recordLoadVerification(result);return result;

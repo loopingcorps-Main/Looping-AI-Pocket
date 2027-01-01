@@ -1,5 +1,13 @@
 # Changes / Modifications
 
+## 0.5.13 - Personal development update / mise à jour de développement personnelle
+
+- Show a measured document-reading progress card in chat: files checked, extracted excerpts, embedding vectors generated and cache reused, and answer generation. Report verified semantic retrieval separately from keyword fallback with concrete local failure reasons.
+- Prioritise excerpts from different readable attachments for summary requests; display how many files and passages actually reached the model. Large-document analysis remains bounded; this is not an exhaustive multi-pass summariser.
+- Preserve encrypted USB storage, offline operation, model/update consent, document comparison, and Storage. No new runtime or model weights included.
+- Controlled tests and builds passed; dedicated real embedding inference, physical USB and macOS acceptance remain pending. Four existing Windows link fixture permission failures remain.
+
+
 ## 0.5.12 — Personal development update / mise à jour de développement personnelle
 
 - Add Settings > Storage: choose projects, search and filter files, see active files, encrypted Trash and available USB space; preview supported raster images and document text.

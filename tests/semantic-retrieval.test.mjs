@@ -136,3 +136,24 @@ test('embedding operation uses a separate managed model and restores the selecte
   fail=true;await assert.rejects(engine.withEmbeddings(reference,session=>session.embed(['fictional text'],'document')),/Unsupported embedding runner/);
   assert.equal(loaded,chatName);assert.equal(engine.status().state,'ready');await engine.unload();vault.lock();
 });
+test('chat progress reports actual completed query and batch vectors, cache reuse and classified fallback',async t=>{
+  const {ws,store,vault}=await fixture(t),project=store.createProject('Fictional progress').projects[0],chat=project.conversations[0];
+  upload(ws,store,project,chat,'notes.md',Array.from({length:12},(_,i)=>'Fictional detail '+i).join('\n'));
+  const state={state:'ready',activeModel:{id:'models/chat.gguf'},settings:{context:2048},engine:'ollama'};
+  const events=[];let fail=false,service;
+  const fake={status:()=>state,withEmbeddings:async(_reference,work)=>{
+    events.push(service.progress());
+    if(fail)throw new Error('Insufficient available RAM for local embedding model');
+    return work({key,embed:async inputs=>{events.push(service.progress());return inputs.map(()=>[1,0,0,0,0,0,0,0]);}});
+  },generateConversation:async()=>{events.push(service.progress());return {...state,generation:'complete',response:'Fictional detail [S1].'};}};
+  service=new ConversationService(store,fake,()=>state.activeModel.id,()=>false,undefined,()=>({relativePath:'models/hub-'+'a'.repeat(32)+'/model.gguf',sha256:digest}));
+  const first=(await service.send(chat.id,'Summarise the details')).projects[0].conversations[0].messages.at(-1).documentRead;
+  assert.equal(first.embedding,'semantic');assert.equal(first.queryEmbedded,true);assert.equal(first.vectorsCreated,12);assert.equal(first.vectorsCached,0);
+  assert.ok(events.some(p=>p.phase==='embedding'&&p.queryEmbedded&&p.vectorsCreated===8));
+  const second=(await service.send(chat.id,'Summarise the details again')).projects[0].conversations[0].messages.at(-1).documentRead;
+  assert.equal(second.embedding,'semantic');assert.equal(second.vectorsCreated,0);assert.equal(second.vectorsCached,12);
+  fail=true;
+  const third=(await service.send(chat.id,'Summarise the details again')).projects[0].conversations[0].messages.at(-1).documentRead;
+  assert.equal(third.embedding,'fallback');assert.equal(third.embeddingReason,'memory');assert.equal(third.queryEmbedded,false);
+  assert.equal(service.progress(),null);vault.lock();
+});

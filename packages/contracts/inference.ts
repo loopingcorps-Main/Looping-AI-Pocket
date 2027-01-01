@@ -1,3 +1,4 @@
+import type {DocumentReadProgress} from './document-progress.ts';
 import type {ActivitySnapshot} from './companion.ts';
 import type { BackendId, PerformanceProfile } from './hardware.ts';
 export type EngineId='llama.cpp'|'llamafile'|'ollama';
@@ -52,6 +53,7 @@ export interface InferenceTimings {
 }
 export interface InferenceStatus {
   companion?:ActivitySnapshot;
+  documentProgress?:DocumentReadProgress|null;
   engine?:EngineId;
   apiProtection?:'authenticated'|'personal-loopback';
   engines?:EngineCapability[];

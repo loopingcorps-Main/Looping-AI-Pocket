@@ -92,7 +92,7 @@ export class OllamaEngine implements SharedLocalEngine{
           return ollamaEmbed(transport,plan,passages,signal,{...settings,backend:'CPU',context:plan.parameters.num_ctx,gpuLayers:0});
         }};
         const result=await work(session);signal.throwIfAborted();return result;
-      }finally{
+      }catch(error){if(signal.aborted&&signal.reason instanceof Error&&signal.reason.name==="TimeoutError")throw signal.reason;throw error;}finally{
         // The scheduler permits only one loaded model. Restore the previously
         // selected chat model before returning, even after retrieval fails.
         try{

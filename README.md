@@ -4,6 +4,8 @@ A portable, privacy-focused local AI workspace for personal use. The Windows Per
 
 ## English
 
+**0.5.13 development source update:** In-chat document reading and embedding progress, saved per-response coverage, actual semantic ranking versus keyword fallback with diagnostic reasons, and improved multi-document summary selection. Full document synthesis remains bounded by extraction and context limits.
+
 **0.5.12 development source update:** Settings > Storage adds project-file browsing, local image and document previews, encrypted text version editing, imports, recoverable Trash and explicitly confirmed permanent deletion. Previous 0.5.11 features include UTF-8 Markdown reading in project chat, optional local embedding retrieval, a consent-gated embedding model setup, and a graphical file network inside project folders. The normal chat window, encrypted project memory and deterministic version comparison remain. Offline dictation was cancelled and is not included.
 
 - Single local assistant using compatible GGUF models and a portable Ollama engine, with llama.cpp integration retained.
@@ -37,6 +39,10 @@ Looping AI Pocket est un espace de travail IA local et portable destiné à un u
 Consultez le [démarrage rapide bilingue](docs/user/QUICK_START_EN_FR.md), le [guide utilisateur complet](docs/user/USER_GUIDE_EN_FR.md) et les [instructions de test Mac](docs/START_HERE_MAC.md).
 
 Read the [document map and embedding setup guide / guide de la carte documentaire et des embeddings](docs/user/DOCUMENT_MAP_EN_FR.md).
+
+## 0.5.13 development validation
+
+The controlled document coverage, progress and embedding fixtures (12 tests), TypeScript and both builds passed. Full regression: 226 passed, four existing Windows link-creation permission failures and three skips. Dedicated embedding GGUF inference on the owner device, live USB activation and native Mac acceptance are unverified.
 
 ## 0.5.12 development validation
 
