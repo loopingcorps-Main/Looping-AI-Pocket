@@ -49,6 +49,7 @@ return {
   },
   projects: {
     list: () => invoke('pocket:projects-list'),
+    resetProfile: (profileId,confirmation,keepBackup) => invoke('pocket:profile-reset',profileId,confirmation,keepBackup),
     createProject: (name,id) => invoke('pocket:projects-create',name,id),
     createConversation: id => invoke('pocket:chats-create',id),
     deleteConversation: id => invoke('pocket:chats-delete',id),

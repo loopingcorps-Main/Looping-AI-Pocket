@@ -189,3 +189,6 @@ html[data-theme=light] .document-read-card{background:linear-gradient(140deg,#f0
 html[data-theme=light] .document-read-card header span,html[data-theme=light] .document-read-card .read-current{color:#176f79}
 html[data-theme=light] .document-read-card .embedding-outcome.semantic{color:#176c4b}
 html[data-theme=light] .document-read-card .embedding-outcome.fallback,html[data-theme=light] .document-read-card .embedding-outcome.not-available{color:#855013}
+
+/* Profile reset is visible even when the current profile has no projects. */
+.profile-reset-panel{margin-top:20px;display:flex;flex-direction:column;gap:14px;border-color:rgba(251,146,153,.28)}.profile-reset-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.profile-reset-heading>div{flex:1;min-width:180px}.profile-reset-heading h2{font-size:17px;margin:0 0 8px}.profile-reset-heading p{font-size:13px;line-height:1.5;margin:0;color:var(--muted)}.profile-reset-panel .storage-confirm{border-color:rgba(251,146,153,.55)}.profile-reset-checkbox{display:flex;align-items:center;gap:10px;font-size:13px}.profile-reset-checkbox input{width:auto;flex:none;accent-color:var(--accent)}.profile-reset-panel #profile-reset-confirmation{max-width:220px}.profile-reset-panel .storage-notice code{overflow-wrap:anywhere}

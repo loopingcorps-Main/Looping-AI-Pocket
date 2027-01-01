@@ -12,6 +12,7 @@ import {OllamaEngine} from '../../packages/domain/ollama-engine';
 import {LocalLlamaEngine} from '../../packages/domain/llama-engine';
 import {InferenceCoordinator} from '../../packages/domain/inference-coordinator';
 import {ProjectStore} from '../../packages/domain/projects';
+import {ProfileReset} from '../../packages/domain/profile-reset';
 import {ConversationService} from '../../packages/domain/conversation-service';
 import {WorkflowService} from '../../packages/domain/workflows';
 import {createDocumentParser} from '../../packages/domain/document-parser';
@@ -49,9 +50,11 @@ export class BrowserPersonalServices {
   private closing=false;
   private shutdownTask:Promise<void>|null=null;
   private importing=false;
+  private readonly profileReset:ProfileReset;
   constructor(workspace:Workspace,browserRoot:string,assetRoot=browserRoot,managed?:ManagedLaunch|null){
     if(workspace.deploymentProfile!=='personal')throw new Error('Personal browser mode only');
     this.workspace=workspace;this.browserRoot=browserRoot;
+    this.profileReset=new ProfileReset(workspace);
     const target={platform:managed?process.platform==='darwin'?'darwin-browser':'win32-browser':process.platform,arch:process.arch,profile:'personal' as const,dataSchema:1 as const};
     const slots=new UpdateSlots(workspace,target,APPROVED_RELEASE_PUBLIC_KEY);this.version=managed?.slot.version??slots.current().active.version;
     if(!managed&&typeof __POCKET_BROWSER_BUILD_VERSION__==='string')this.developmentBuild=__POCKET_BROWSER_BUILD_VERSION__;
@@ -89,6 +92,13 @@ export class BrowserPersonalServices {
       'privacy-execute':guard(id=>{this.cleanup.approvalPreview(id);return this.cleanup.execute(id);}),
       'privacy-cancel':()=>{this.setup();return this.cleanup.cancel();},
       'projects-list':guard(()=>this.projects.list()),'projects-create':idle((name,id)=>this.projects.createProject(name,id)),
+      'profile-reset':idle((profileId,confirmation,keepBackup)=>{
+        if(this.isBusy()||this.projects.activity.snapshot().task)throw new Error('Finish or cancel all local tasks before resetting this profile');
+        if(!this.workspace.activePersonalProfile()||profileId!==this.workspace.activePersonalProfile()?.id||confirmation!=='RESET'||typeof keepBackup!=='boolean')throw new Error('Confirm reset for the active profile');
+        this.inference.clear();
+        const archive=this.profileReset.reset(profileId,confirmation,keepBackup);
+        return {snapshot:this.projects.list(),archive};
+      }),
       'chats-create':idle(id=>this.projects.createConversation(id)),
       'projects-delete':idle(id=>{if(this.parser.isBusy()||this.inference.isBusy())throw new Error('Finish the active local task before deleting a project');return this.workflows.deleteProject(id);}),
       'project-settings':idle((id,instructions,model,memory)=>{if(this.conversations.isBusy()||this.parser.isBusy())throw new Error('Another local task is active');return this.projects.projectSettings(id,instructions,model,memory);}),
@@ -124,7 +134,7 @@ export class BrowserPersonalServices {
     };
   }
   private setup(){if(this.closing||!this.config.preferences.setupComplete)throw new Error('Complete Personal setup first');this.workspace.assertPresent();}
-  private allowed(){this.setup();if(this.cleanup.isRunning())throw new Error('Privacy cleanup is running');}
+  private allowed(){this.setup();if(this.profileReset.pending())throw new Error('Reopen Pocket to finish profile reset recovery');if(this.cleanup.isRunning())throw new Error('Privacy cleanup is running');}
   status():Status{
     this.workspace.assertPresent();const enabled=this.config.preferences.nvidiaMonitoring!==false;
     const nvidia=this.nvidia.current(true,enabled);

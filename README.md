@@ -1,8 +1,10 @@
-# Looping AI Pocket — Personal Edition 0.5.15 development source
+# Looping AI Pocket — Personal Edition 0.5.16 development source
 
 A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
 ## English
+
+**0.5.16 development source update:** Settings > Storage can reset the authenticated active profile while retaining installed chat and embedding models, password, preferences and other profiles. Choose an encrypted recovery archive or permanent deletion of current managed data; type RESET to confirm. Shared exports and prior archives are untouched. Physical USB reset and native macOS validation remain pending.
 
 **0.5.15 development source update:** Compact project chat with file scope selection, /filename autocomplete, per-request project file targeting, collapsed sources and analysis notes, plus a bilingual offline Feature Updates roadmap in Settings. The seven future capabilities remain partial or planned. Genuine USB embedding and native macOS acceptance are pending.
 
@@ -25,6 +27,8 @@ A portable, privacy-focused local AI workspace for personal use. The Windows Per
 Read the [bilingual quick start](docs/user/QUICK_START_EN_FR.md), [full English/French guide](docs/user/USER_GUIDE_EN_FR.md) and [Mac testing instructions](docs/START_HERE_MAC.md). The guide describes a prepared Personal USB workspace; cloning the source alone does not create that workspace.
 
 ## Français
+
+**Mise à jour 0.5.16 :** Paramètres > Stockage permet de réinitialiser le profil actif sans supprimer les modèles IA et d'embeddings, le mot de passe, les préférences ni les autres profils. Choisir une archive chiffrée ou une suppression définitive des données gérées du profil, puis saisir RESET. Les exports et anciennes archives restent inchangés.
 
 **Mise à jour source de développement 0.5.12 :** Paramètres > Stockage permet de gérer les fichiers des projets, de visualiser les images et les documents, d'importer, de modifier le texte par nouvelle version et de supprimer/restaurer dans une corbeille chiffrée. Fonctions précédentes : lecture des documents Markdown UTF-8, recherche locale par embeddings facultative, configuration du modèle avec consentement et carte graphique des fichiers du projet. La conversation classique, la mémoire chiffrée et la comparaison déterministe des versions sont conservées. La dictée hors ligne a été annulée.
 
@@ -76,4 +80,5 @@ The last command generates the bilingual PDF and interactive tutorial under outp
 ## Licence
 
 Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
 

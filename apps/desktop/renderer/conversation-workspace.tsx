@@ -21,6 +21,7 @@ import type {ProjectReportInput} from '../../../packages/contracts/reports';
 import type {ProjectDocumentMap} from '../../../packages/contracts/project-links';
 import {FileGlyph,ProjectFileMap,ProjectFileOverview} from './project-file-map';
 import {ProjectStorage} from './project-storage';
+import {ProfileResetPanel} from './profile-reset-panel';
 import {ProjectChatInput} from './project-chat-input';
 import {activeFileMention,insertFileMention,mentionedProjectFiles,readableProjectFile} from '../../../packages/contracts/project-file-mentions';
 
@@ -112,6 +113,14 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
     if(working||sending)return;
     await run(()=>api.createConversation(projectId),next=>allChats(next).find(c=>!allChats(data).some(old=>old.id===c.id))?.id??null);
     setCategory(null);setPrompt('');setWorkflowOpen(false);setFilesOpen(!!projectId);
+  }
+  async function resetProfile(profileId:string,confirmation:string,keepBackup:boolean){
+    if(locked||working||sending||engineLoading||closing)return;
+    let archive:string|null=null;
+    const next=await run(async()=>{const result=await api.resetProfile(profileId,confirmation,keepBackup);archive=result.archive;return result.snapshot;},()=>null);
+    if(!next)return;
+    setPrompt('');setSubmitted('');setPendingFiles([]);setPreview({id:'',name:'',text:''});setDraftId('');setEditor('');setProjectName('');setProjectInstructions('');setProjectMemory('');setProjectModel(null);setDialog(null);setDocumentMap(null);setMapFocus(null);setFilesOpen(false);setWorkflowOpen(false);setMenu(false);setImportAfterProject(false);setFormAfterProject(false);setIncludeProjectFiles(true);setReport({messageId:null,format:'xlsx',year:'',fileId:''});
+    return {archive};
   }
   function selectChat(id:string){
     if(sending||working)return;
@@ -363,6 +372,7 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
       {locked&&<div className="chat-alert">{t('Institutional configuration preview. Individual authentication and approved deployment are required before operational use.')}</div>}
       {category?<div className="settings-surface"><div className="settings-tabs">{categoryNames.map(name=><button key={name} className={category===name?'selected':''} aria-pressed={category===name} onClick={()=>setCategory(name)}>{t(name)}</button>)}</div><div className="settings-content"><h1>{t(category)}</h1>
         {category==='Feature Updates'?<FeatureUpdates language={language} version={status.version} developmentBuild={status.developmentBuild} institutional={locked} onSoftwareUpdates={()=>setCategory('Software Updates')}/>:category==='Software Updates'?<SoftwareUpdates language={language} institutional={locked}/>:category==='Storage'?<ProjectStorage projects={data.projects} language={language} locked={locked||!status.protectedStorage} busy={working||sending||engineLoading||closing} freeBytes={status.storageBytes} mutate={run}/>:category==='Approved templates'?<ApprovedTemplatesPanel projects={data.projects} language={language} locked={locked} working={working} onImport={p=>void run(()=>api.importFiles(p.id,p.conversations[0].id))} onApprove={(id,file,kind)=>void run(()=>api.approveTemplate(id,file,kind))}/>:settings[category==='Advanced hardware settings'?'Advanced':category]}
+        {category==='Storage'&&!locked&&status.protectedStorage&&status.personalProfile&&<ProfileResetPanel key={status.personalProfile.id} profile={status.personalProfile} language={language} busy={working||sending||engineLoading||closing} onReset={resetProfile}/>}
         {(category==='General'||category==='Advanced hardware settings'||category==='Privacy and Security')&&<button className="primary" onClick={save}>{t('Save preferences')}</button>}
       </div></div>:
       <div className="chat-body"><div className="conversation-column">

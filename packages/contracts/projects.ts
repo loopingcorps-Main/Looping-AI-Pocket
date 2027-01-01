@@ -18,6 +18,7 @@ export interface AssistantDraft { id:string; name:string; instructions:string; m
 export interface ChatSnapshot { projects:Project[]; conversations:Conversation[]; assistants:AssistantDraft[] }
 export interface ProjectsAPI {
   list():Promise<ChatSnapshot>;
+  resetProfile(profileId:string,confirmation:string,keepBackup:boolean):Promise<{snapshot:ChatSnapshot;archive:string|null}>;
   createProject(name:string,conversationId:string|null):Promise<ChatSnapshot>;
   createConversation(projectId:string|null):Promise<ChatSnapshot>;
   deleteConversation(conversationId:string):Promise<ChatSnapshot>;

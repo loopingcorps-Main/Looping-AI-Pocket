@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {Workspace,PERSONAL_PROFILES_RECORD,PERSONAL_PROFILES_RECOVERY} from './workspace.ts';
+import {ProfileReset} from './profile-reset.ts';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCOPES=['projects','workspace','backups/deleted-projects'] as const;
@@ -44,6 +45,7 @@ export class PersonalProfiles {
       record.migration=null;this.save(record);
     }
     if(record.deleting)this.completeDeletion(record);else this.save(record);
+    new ProfileReset(this.workspace).recover(this.read().profiles.map(profile=>profile.id));
   }
   private stable():Registry{const record=this.read();if(record.migration||record.deleting)throw new Error('Reopen Pocket to finish profile recovery');return record;}
   list():{id:string;name:string}[]{return this.stable().profiles.map(({id,name})=>({id,name}));}

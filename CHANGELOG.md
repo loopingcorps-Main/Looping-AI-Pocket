@@ -1,5 +1,11 @@
 # Changes / Modifications
 
+## 0.5.16 - Protected profile reset
+
+- Reset only the unlocked active Personal profile from Settings > Storage. Explicit RESET confirmation and encrypted recovery archive (default) or permanent removal of current managed profile data.
+- Preserve AI and embedding models, password, settings, other profiles, shared exports and earlier recovery archives. Interrupted reset resumes on next unlock. No new network access.
+- TypeScript and both builds passed; 242 regression tests passed, four existing Windows link-creation permission failures and four skipped (including the new link fixture). Actual USB profile reset, interactive UI and native macOS operation remain unverified.
+
 ## 0.5.15 - Compact project chat and Feature Updates
 
 - Use managed project-readable files by default, select exact files with `/filename` autocomplete or Use in message, and select Chat only to opt out of new file reading. Preserve per-message scope for regeneration, explicit workflow/form attachment scope and project isolation.
@@ -78,4 +84,5 @@ Automated validation passed for the new features; real 0.5.5 USB and Mac activat
 - Conservation de la récupération des mises à jour authentifiées et de la fermeture sécurisée.
 
 Windows USB Personal browser development is validated with documented privacy and platform limitations. Native Mac testing and public binary distribution are pending.
+
 

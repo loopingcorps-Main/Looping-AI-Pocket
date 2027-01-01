@@ -361,6 +361,7 @@ else {
     ipcMain.handle('pocket:project-export',(event,project,file,approved)=>{authorizeWorkflowIdle(event);return projects.exportProjectFile(project,file,approved);});
     ipcMain.handle('pocket:storage-preview',(event,project,file)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy()||inference.isBusy())throw new Error('Another local task is active');return projects.storagePreview(project,file);});
     ipcMain.handle('pocket:storage-action',(event,project,file,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy()||inference.isBusy())throw new Error('Another local task is active');return projects.storageAction(project,file,input);});
+    ipcMain.handle('pocket:profile-reset',event=>{authorizeWorkflowIdle(event);throw new Error('Profile reset requires the password-protected Personal USB browser runtime');});
     ipcMain.handle('pocket:report-review',(event,chat,input)=>{authorizeWorkflowIdle(event);if(conversationService.isBusy()||documentParser.isBusy())throw new Error('Another local task is active');return projects.reviewReport(chat,input);});
     ipcMain.handle('pocket:generated-preview',(event,project,file)=>{authorizeWorkflowIdle(event);return projects.previewGenerated(project,file);});
     ipcMain.handle('pocket:project-instructions',(event,id,text)=>{authorizeWorkflowIdle(event);return projects.projectInstructions(id,text);});

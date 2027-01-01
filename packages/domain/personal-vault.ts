@@ -42,7 +42,7 @@ export class PersonalVault {
       if(!stat.isFile()||stat.nlink>1||stat.size>MIGRATION_LIMIT+36)throw new Error('A managed file is too large or unsupported for encrypted migration');
       result.push(relative);
     };
-    for(const root of ['projects','workspace','backups/deleted-projects','vault','profiles','backups/deleted-profiles',PERSONAL_PROFILES_RECORD,PERSONAL_PROFILES_RECOVERY])walk(root);
+    for(const root of ['projects','workspace','backups/deleted-projects','vault','profiles','backups/deleted-profiles','backups/reset-profiles','config/personal-profile-reset.enc',PERSONAL_PROFILES_RECORD,PERSONAL_PROFILES_RECOVERY])walk(root);
     return result;
   }
   private archiveMap(files:string[]):Record<string,string>{

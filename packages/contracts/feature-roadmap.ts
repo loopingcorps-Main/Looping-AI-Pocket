@@ -71,6 +71,7 @@ export function roadmapCounts(features:readonly RoadmapFeature[]=FEATURE_ROADMAP
 
 // Completed development improvements, separate from the seven future goals.
 export const RECENT_FEATURE_UPDATES:readonly LocalText[]=[
+  {en:'Reset the active profile without removing AI or embedding models',fr:'Réinitialisation du profil actif sans supprimer les modèles IA ou d’intégration'},
   {en:'Compact project chat and /filename autocomplete',fr:'Discussion de projet compacte et saisie automatique /nom de fichier'},
   {en:'Project file selection without repeated attachment chips',fr:'Sélection des fichiers du projet sans pièces jointes répétées'},
   {en:'Collapsible source evidence and analysis notes',fr:'Sources et notes d’analyse repliables'},
