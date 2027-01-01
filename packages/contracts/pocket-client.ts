@@ -58,6 +58,8 @@ return {
     openFolder: () => invoke('pocket:projects-open'),
     importFiles: (project,chat) => invoke('pocket:projects-import',project,chat),
     dropFiles: (project,chat,files) => invoke('pocket:projects-drop',project,chat,files.map(file=>filePath(file))),
+    storagePreview: (project,file) => invoke('pocket:storage-preview',project,file),
+    storageAction: (project,file,input) => invoke('pocket:storage-action',project,file,input),
     removeAttachment: (chat,file) => invoke('pocket:attachment-remove',chat,file),
     attachExisting: (chat,file) => invoke('pocket:attachment-existing',chat,file),
     select: (chat,assistant,model) => invoke('pocket:chat-select',chat,assistant,model),

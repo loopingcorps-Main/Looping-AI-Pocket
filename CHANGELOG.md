@@ -1,5 +1,14 @@
 # Changes / Modifications
 
+## 0.5.12 — Personal development update / mise à jour de développement personnelle
+
+- Add Settings > Storage: choose projects, search and filter files, see active files, encrypted Trash and available USB space; preview supported raster images and document text.
+- Import files directly into a project, edit Markdown/TXT/CSV as a new encrypted version, move files into recoverable Trash, restore previous attachments or explicitly permanently delete a trashed file. Approved template and form-check source files are protected.
+- PDF, DOCX and XLSX previews use the existing isolated parser. Binary editing requires a separately approved USB export and reimport. No new dependencies, automatic network activity or microphone access.
+- Development-only validation; native Mac and owner USB acceptance remain pending. Four established Windows link-creation test fixture failures remain.
+
+- Paramètres > Stockage : sélectionner un projet, rechercher et filtrer les fichiers, consulter les images et le texte, importer, modifier les fichiers texte par nouvelle version, supprimer/restaurer dans la corbeille chiffrée.
+
 ## 0.5.11 — development source / source de développement
 
 - Display project files as a compact icon network by default; retain a list view and an interactive full map with filename mentions, shared reference codes and verifiable evidence.
@@ -46,3 +55,4 @@ Automated validation passed for the new features; real 0.5.5 USB and Mac activat
 - Conservation de la récupération des mises à jour authentifiées et de la fermeture sécurisée.
 
 Windows USB Personal browser development is validated with documented privacy and platform limitations. Native Mac testing and public binary distribution are pending.
+

@@ -1,10 +1,10 @@
-# Looping AI Pocket — Personal Edition 0.5.11 development source
+# Looping AI Pocket — Personal Edition 0.5.12 development source
 
 A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
 ## English
 
-**0.5.11 development source update:** UTF-8 Markdown reading in project chat, optional local embedding retrieval, a consent-gated embedding model setup, and a graphical file network inside project folders. The normal chat window, encrypted project memory and deterministic version comparison remain. Offline dictation was cancelled and is not included.
+**0.5.12 development source update:** Settings > Storage adds project-file browsing, local image and document previews, encrypted text version editing, imports, recoverable Trash and explicitly confirmed permanent deletion. Previous 0.5.11 features include UTF-8 Markdown reading in project chat, optional local embedding retrieval, a consent-gated embedding model setup, and a graphical file network inside project folders. The normal chat window, encrypted project memory and deterministic version comparison remain. Offline dictation was cancelled and is not included.
 
 - Single local assistant using compatible GGUF models and a portable Ollama engine, with llama.cpp integration retained.
 - Password-protected, encrypted conversations, projects, documents and reports. Named profiles retain separate libraries; the last profile opens after password verification.
@@ -14,13 +14,13 @@ A portable, privacy-focused local AI workspace for personal use. The Windows Per
 - Hardware-aware settings, local model management, controlled Hugging Face downloads, authenticated local update packages and rollback.
 - Offline chat and document processing. Internet access through Pocket is explicitly authorised for model and software update operations.
 
-**Validated Windows personal-use scope:** the physical USB browser mode has demonstrated genuine English and French inference, restored encrypted conversations, automatic profile selection and safe shutdown. This source-only update is not a public binary release. The installed Edge browser may make its own background connections on a connected host. Use the offline launcher with networking disconnected for strict network isolation. Complete host tracing, physical disconnected-network inference and native macOS execution remain pending.
+**Validated Windows personal-use scope:** the physical USB browser mode has demonstrated genuine English and French inference, restored encrypted conversations, automatic profile selection and safe shutdown. The separately published signed Personal application-only updates are development packages, not production installers. The installed Edge browser may make its own background connections on a connected host. Use the offline launcher with networking disconnected for strict network isolation. Complete host tracing, physical disconnected-network inference and native macOS execution remain pending.
 
 Read the [bilingual quick start](docs/user/QUICK_START_EN_FR.md), [full English/French guide](docs/user/USER_GUIDE_EN_FR.md) and [Mac testing instructions](docs/START_HERE_MAC.md). The guide describes a prepared Personal USB workspace; cloning the source alone does not create that workspace.
 
 ## Français
 
-**Mise à jour source de développement 0.5.11 :** lecture des documents Markdown UTF-8, recherche locale par embeddings facultative, configuration du modèle avec consentement et carte graphique des fichiers du projet. La conversation classique, la mémoire chiffrée et la comparaison déterministe des versions sont conservées. La dictée hors ligne a été annulée.
+**Mise à jour source de développement 0.5.12 :** Paramètres > Stockage permet de gérer les fichiers des projets, de visualiser les images et les documents, d'importer, de modifier le texte par nouvelle version et de supprimer/restaurer dans une corbeille chiffrée. Fonctions précédentes : lecture des documents Markdown UTF-8, recherche locale par embeddings facultative, configuration du modèle avec consentement et carte graphique des fichiers du projet. La conversation classique, la mémoire chiffrée et la comparaison déterministe des versions sont conservées. La dictée hors ligne a été annulée.
 
 Looping AI Pocket est un espace de travail IA local et portable destiné à un usage personnel.
 
@@ -32,15 +32,15 @@ Looping AI Pocket est un espace de travail IA local et portable destiné à un u
 - Réglages adaptés au matériel, gestion locale des modèles, téléchargements Hugging Face autorisés et mises à jour authentifiées avec restauration.
 - Conversations et analyse hors ligne. Les connexions de Pocket sont réservées aux opérations de modèles et mises à jour explicitement autorisées.
 
-**Périmètre personnel Windows validé :** le mode navigateur sur clé USB physique a démontré l'inférence réelle en français et en anglais, la restauration des conversations chiffrées, l'ouverture automatique du profil et la fermeture sécurisée. Cette mise à jour publie uniquement le code source. Edge peut établir ses propres connexions en arrière-plan lorsque le PC est connecté. Pour une isolation réseau stricte, déconnectez le réseau et utilisez le lanceur hors ligne. Le traçage intégral du PC, l'inférence réseau physiquement déconnecté et l'exécution native macOS restent à valider.
+**Périmètre personnel Windows validé :** le mode navigateur sur clé USB physique a démontré l'inférence réelle en français et en anglais, la restauration des conversations chiffrées, l'ouverture automatique du profil et la fermeture sécurisée. Les mises à jour personnelles signées, publiées séparément, sont des paquets de développement et non des installateurs de production. Edge peut établir ses propres connexions en arrière-plan lorsque le PC est connecté. Pour une isolation réseau stricte, déconnectez le réseau et utilisez le lanceur hors ligne. Le traçage intégral du PC, l'inférence réseau physiquement déconnecté et l'exécution native macOS restent à valider.
 
 Consultez le [démarrage rapide bilingue](docs/user/QUICK_START_EN_FR.md), le [guide utilisateur complet](docs/user/USER_GUIDE_EN_FR.md) et les [instructions de test Mac](docs/START_HERE_MAC.md).
 
 Read the [document map and embedding setup guide / guide de la carte documentaire et des embeddings](docs/user/DOCUMENT_MAP_EN_FR.md).
 
-## 0.5.11 development validation
+## 0.5.12 development validation
 
-TypeScript, desktop and browser builds passed. Nine focused tests passed. The full controlled regression run reported 219 passed, four pre-existing Windows permission-related hard-link/symlink fixture failures and three skips (226 tests total). Live browser interactions were checked with fictional documents and a mocked model hub; screenshot-level layout validation, genuine dedicated embedding inference, physical 0.5.11 USB activation and native macOS acceptance remain pending. No authenticated release package or model weights are included.
+TypeScript, desktop and browser builds passed. Nine focused tests passed. The full controlled regression run reported 219 passed, four pre-existing Windows permission-related hard-link/symlink fixture failures and three skips (226 tests total). Live browser interactions were checked with fictional documents and a mocked model hub; screenshot-level layout validation, genuine dedicated embedding inference, physical 0.5.12 USB activation and native macOS acceptance remain pending. No authenticated release package or model weights are included.
 
 ## Historical 0.5.5 validation
 
@@ -62,3 +62,4 @@ The last command generates the bilingual PDF and interactive tutorial under outp
 ## Licence
 
 Apache-2.0. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+

@@ -3,7 +3,7 @@ import {compareExtractedVersions,plainVersionText} from './document-comparison.t
 import {CompanionActivity} from './companion-activity.ts';
 import fs from 'node:fs';
 import {evidenceSections,reviewContent} from './report-review.ts';
-import type {ReviewAction,ReviewDraft} from '../contracts/projects.ts';
+import type {ReviewAction,ReviewDraft,StoragePreview} from '../contracts/projects.ts';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {compareForms,FORM_TEXT_LIMIT,structuredContext,explicitFormFields} from './form-review.ts';
@@ -31,6 +31,26 @@ const MARKDOWN_ANALYSIS_LINES=4000;
 const MAX_FILES=16;
 const MAX_RECORD=8*1024**2;
 const now=()=>new Date().toISOString();
+/** Refuse oversized raster canvases before handing compressed image bytes to the sandboxed renderer. */
+function rasterDimensions(bytes:Buffer,mime:string):[number,number]|null{
+  if(mime==='image/png')return bytes.length>=24&&bytes.toString('ascii',12,16)==='IHDR'?[bytes.readUInt32BE(16),bytes.readUInt32BE(20)]:null;
+  if(mime==='image/gif')return bytes.length>=10?[bytes.readUInt16LE(6),bytes.readUInt16LE(8)]:null;
+  if(mime==='image/bmp')return bytes.length>=26&&bytes.readUInt32LE(14)>=40?[bytes.readInt32LE(18),Math.abs(bytes.readInt32LE(22))]:null;
+  if(mime==='image/webp'){
+    if(bytes.length<30)return null;const chunk=bytes.toString('ascii',12,16);
+    if(chunk==='VP8X')return [bytes.readUIntLE(24,3)+1,bytes.readUIntLE(27,3)+1];
+    if(chunk==='VP8L'&&bytes[20]===0x2f){const bits=bytes.readUInt32LE(21);return [(bits&0x3fff)+1,((bits>>>14)&0x3fff)+1];}
+    if(chunk==='VP8 '&&bytes.subarray(23,26).equals(Buffer.from([0x9d,0x01,0x2a])))return [bytes.readUInt16LE(26)&0x3fff,bytes.readUInt16LE(28)&0x3fff];
+    return null;
+  }
+  if(mime==='image/jpeg'){
+    for(let offset=2;offset+4<=bytes.length;){if(bytes[offset++]!==0xff)return null;while(bytes[offset]===0xff)offset++;const marker=bytes[offset++];if(marker===0xda||marker===0xd9||offset+2>bytes.length)return null;const length=bytes.readUInt16BE(offset);if(length<2||offset+length>bytes.length)return null;
+      if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker))return length>=8?[bytes.readUInt16BE(offset+5),bytes.readUInt16BE(offset+3)]:null;
+      offset+=length;
+    }
+  }
+  return null;
+}
 export interface AttachmentAnalysis {sources:DocumentSource[];warnings:string[];handled:string[]}
 function name(value:unknown):string {
   if(typeof value!=='string'||value!==value.trim()||value.length<1||value.length>80||/[\/\\]/.test(value))throw new Error('Invalid project name');
@@ -186,10 +206,10 @@ export class ProjectStore {
   }
   private importFilesTask(projectId:unknown,conversationId:unknown,paths:unknown,protectedSource=false):ChatSnapshot{
     if(this.linkScanBusy)throw new Error('Finish the document map scan first');
-    this.allowed();const found=this.locate(conversationId);
-    if(!found.project||found.project.id!==projectId)throw new Error('Conversation does not belong to project');
+    this.allowed();const found=conversationId===null?null:this.locate(conversationId);
+    if(found&&(!found.project||found.project.id!==projectId))throw new Error('Conversation does not belong to project');
     if(!Array.isArray(paths)||paths.length<1||paths.length>MAX_FILES||paths.some(p=>typeof p!=='string'||!path.isAbsolute(p)))throw new Error('Invalid file selection');
-    const project=found.project;
+    const project=found?.project??this.project(projectId);
     // Validate before the first copy. These paths must originate in an explicitly authorized native selection.
     const sources=paths.map((source:string)=>{
       const base=path.basename(source);resolveRelative(this.workspace.root,'projects/'+base);
@@ -221,7 +241,7 @@ export class ProjectStore {
         if(after.size!==before.size||after.mtimeMs!==before.mtimeMs||after.nlink>1||bytes.length>LIMIT||(!staged&&bytes.length!==before.size))throw new Error('Attachment changed during import');
         this.workspace.writeProtectedFile(relative,bytes,true);
         const file:ProjectFile={id:randomUUID(),name:filename,relativePath:relative,bytes:bytes.length,importedAt:now()};
-        project.documents.push(file);found.conversation.attachmentIds.push(file.id);this.saveChat(found);
+        project.documents.push(file);if(found){found.conversation.attachmentIds.push(file.id);this.saveChat(found);}else this.saveProject(project);
       }finally{bytes?.fill(0);fs.closeSync(input);}
     }
     return this.list();
@@ -381,6 +401,88 @@ export class ProjectStore {
     const file=this.document(project,id);
     if(file.bytes>limit)throw new Error('Document exceeds the supported analysis size');
     const bytes=this.workspace.readProtectedFile(file.relativePath,limit);if(bytes.length!==file.bytes)throw new Error('Document changed during reading');return {file,bytes};
+  }
+  private storageFile(project:Project,id:unknown,trashed=false):{file:ProjectFile;kind:'document'|'generated'}{
+    const entry=trashed?project.trashedFiles?.find(item=>item.file.id===id):undefined;
+    const document=trashed?undefined:project.documents.find(item=>item.id===id);
+    const generated=trashed?undefined:project.generatedDocuments?.find(item=>item.id===id);
+    const file=entry?.file??document??generated,kind=entry?.kind??(document?'document':'generated');
+    if(!file||!['document','generated'].includes(kind)||typeof file.name!=='string'||path.basename(file.name)!==file.name||file.relativePath!==project.folder+'/'+(kind==='document'?'Documents':'Generated')+'/'+file.name)throw new Error('Unknown project file');
+    const stat=fs.lstatSync(this.workspace.resolve(file.relativePath));
+    if(!stat.isFile()||stat.nlink>1||file.bytes>LIMIT||this.workspace.protectedSize(file.relativePath)!==file.bytes)throw new Error('Project file changed or is unavailable');
+    return {file,kind};
+  }
+  async storagePreview(projectId:unknown,fileId:unknown):Promise<StoragePreview>{
+    if(this.linkScanBusy)throw new Error('Finish the document map scan first');
+    const project=this.project(projectId),{file}=this.storageFile(project,fileId),ext=path.extname(file.name).toLowerCase();
+    if(!this.workspace.isProtectedStorageUnlocked())throw new Error('Unlock encrypted storage first');
+    const editable=['.md','.markdown','.txt','.csv'].includes(ext),image=['.png','.jpg','.jpeg','.gif','.webp','.bmp'].includes(ext);
+    if(editable&&file.bytes>128*1024)return {kind:'unavailable',reason:'Text file exceeds the 128 KiB editor limit. Export a copy to edit it.'};
+    if(image&&file.bytes>4*1024**2)return {kind:'unavailable',reason:'Image exceeds the 4 MiB preview limit.'};
+    if(!editable&&!image&&!['.pdf','.docx','.xlsx'].includes(ext))return {kind:'unavailable',reason:'Preview is not supported for this file format.'};
+    const bytes=this.workspace.readProtectedFile(file.relativePath,LIMIT);
+    try{
+      if(image){
+        const mime=ext==='.png'&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':(ext==='.jpg'||ext==='.jpeg')&&bytes.subarray(0,3).equals(Buffer.from([255,216,255]))?'image/jpeg':ext==='.gif'&&/^GIF8[79]a$/.test(bytes.subarray(0,6).toString('ascii'))?'image/gif':ext==='.webp'&&bytes.subarray(0,4).toString('ascii')==='RIFF'&&bytes.subarray(8,12).toString('ascii')==='WEBP'?'image/webp':ext==='.bmp'&&bytes.subarray(0,2).toString('ascii')==='BM'?'image/bmp':null;
+        if(!mime)return {kind:'unavailable',reason:'Invalid image format.'};
+        const dimensions=rasterDimensions(bytes,mime);if(!dimensions||dimensions.some(v=>v<1||v>8192)||dimensions[0]*dimensions[1]>20_000_000)return {kind:'unavailable',reason:'Invalid image dimensions or image exceeds the 20 megapixel preview limit.'};
+        return {kind:'image',dataUrl:'data:'+mime+';base64,'+bytes.toString('base64')};
+      }
+      const sha256=createHash('sha256').update(bytes).digest('hex');
+      if(editable){const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text))throw new Error('Text contains invalid control characters');return {kind:'text',text,editable:true,truncated:false,sha256};}
+      if(!this.parseDocument)return {kind:'unavailable',reason:'Document parser unavailable.'};
+      const result=await this.activity.run(ext==='.pdf'?'pdf':ext==='.xlsx'?'sheet':'word',()=>this.parseDocument!(bytes,ext.slice(1) as 'pdf'|'docx'|'xlsx'));
+      this.allowed();const text=result.excerpts.map(item=>item.locator+': '+item.text).join('\n');
+      return {kind:'text',text:text.slice(0,64000),editable:false,truncated:result.truncated||text.length>64000,sha256};
+    }finally{bytes.fill(0);}
+  }
+  storageAction(projectId:unknown,fileId:unknown,input:unknown):ChatSnapshot{
+    if(this.linkScanBusy)throw new Error('Finish the document map scan first');
+    const project=this.project(projectId);if(!this.workspace.isProtectedStorageUnlocked())throw new Error('Unlock encrypted storage first');
+    if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Invalid storage action');
+    const value=input as Record<string,unknown>;
+    if(value.action==='purge'){
+      if(value.confirmed!==true)throw new Error('Confirm permanent deletion');
+      const entry=project.trashedFiles?.find(item=>item.file.id===fileId);if(!entry)throw new Error('File is not in project trash');
+      const {file,kind}=entry;
+      if(!['document','generated'].includes(kind)||typeof file.name!=='string'||path.basename(file.name)!==file.name||file.relativePath!==project.folder+'/'+(kind==='document'?'Documents':'Generated')+'/'+file.name||[...project.documents,...project.generatedDocuments].some(item=>item.relativePath===file.relativePath))throw new Error('Invalid trash file');
+      const target=this.workspace.resolve(file.relativePath,true);
+      if(fs.existsSync(target)){
+        this.storageFile(project,file.id,true);const data=this.workspace.readProtectedFile(file.relativePath,LIMIT);data.fill(0);
+        // Persist the intent before deletion. If interrupted, the trash record remains and a retry can finish safely.
+        entry.purging=true;this.saveProject(project);fs.unlinkSync(this.workspace.resolve(file.relativePath));
+      }else if(!entry.purging)throw new Error('Trash file is missing');
+      project.trashedFiles=project.trashedFiles!.filter(item=>item.file.id!==file.id);this.saveProject(project);return this.list();
+    }
+    if(value.action==='restore'){
+      if(value.confirmed!==true)throw new Error('Confirm file restoration');
+      const {file,kind}=this.storageFile(project,fileId,true),entry=project.trashedFiles!.find(item=>item.file.id===file.id)!;
+      const list=kind==='document'?project.documents:(project.generatedDocuments??=[]);
+      if(list.some(item=>item.id===file.id||item.relativePath===file.relativePath))throw new Error('File already exists');
+      list.push(file);project.trashedFiles=project.trashedFiles!.filter(item=>item.file.id!==file.id);
+      if(kind==='document')for(const chat of project.conversations)if(entry.attachmentIds.includes(chat.id)&&!chat.attachmentIds.includes(file.id))chat.attachmentIds.push(file.id);
+      this.saveProject(project);return this.list();
+    }
+    const {file,kind}=this.storageFile(project,fileId);
+    if(value.action==='trash'){
+      if(value.confirmed!==true)throw new Error('Confirm moving file to trash');
+      if(project.approvedTemplates?.some(item=>item.fileId===file.id)||project.conversations.some(chat=>chat.formCheck&&[chat.formCheck.completedId,chat.formCheck.referenceId,chat.formCheck.checklistId,...chat.formCheck.supportingIds].includes(file.id)))throw new Error('This file is used by an approved template or form check and cannot be removed.');
+      const attachmentIds=project.conversations.filter(chat=>chat.attachmentIds.includes(file.id)).map(chat=>chat.id);
+      project.trashedFiles??=[];project.trashedFiles.push({file,kind,deletedAt:now(),attachmentIds});
+      if(kind==='document')project.documents=project.documents.filter(item=>item.id!==file.id);else project.generatedDocuments=project.generatedDocuments.filter(item=>item.id!==file.id);
+      for(const chat of project.conversations)chat.attachmentIds=chat.attachmentIds.filter(id=>id!==file.id);
+      // The authenticated file stays at its original logical path. One atomic encrypted metadata write makes deletion recoverable without rebinding ciphertext.
+      this.saveProject(project);return this.list();
+    }
+    if(value.action!=='edit'||typeof value.text!=='string'||typeof value.sha256!=='string'||! /^[a-f0-9]{64}$/.test(value.sha256)||! /\.(md|markdown|txt|csv)$/i.test(file.name)||file.bytes>128*1024)throw new Error('Invalid file edit');
+    const bytes=Buffer.from(value.text,'utf8');if(bytes.length>128*1024||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value.text))throw new Error('Invalid edited text or size');
+    const original=this.workspace.readProtectedFile(file.relativePath,128*1024);
+    try{if(createHash('sha256').update(original).digest('hex')!==value.sha256)throw new Error('File changed since preview. Reopen it.');}finally{original.fill(0);}
+    const dir=project.folder+'/'+(kind==='document'?'Documents':'Generated'),ext=path.extname(file.name),stem=path.basename(file.name,ext).slice(0,150);
+    const names=new Set(fs.readdirSync(this.workspace.resolve(dir)).map(name=>name.normalize('NFC').toLowerCase()));let i=1,name:string;do{name=stem+' (edited '+i+++')'+ext;}while(names.has(name.normalize('NFC').toLowerCase()));
+    const relative=dir+'/'+name;
+    try{if(bytes.length>this.workspace.availableBytes()-128*1024**2)throw new Error('Insufficient workspace storage');this.workspace.writeProtectedFile(relative,bytes,true);const list=kind==='document'?project.documents:(project.generatedDocuments??=[]);list.push({id:randomUUID(),name,relativePath:relative,bytes:bytes.length,importedAt:now()});try{this.saveProject(project);}catch(error){try{fs.unlinkSync(this.workspace.resolve(relative));}catch{}throw error;}}finally{bytes.fill(0);}
+    return this.list();
   }
   isDocumentLinkScanBusy():boolean{return this.linkScanBusy;}
   /** Explicit project-wide scan for a visual map. Does not attach documents to

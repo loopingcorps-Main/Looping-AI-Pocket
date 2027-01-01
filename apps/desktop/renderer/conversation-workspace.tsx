@@ -18,8 +18,9 @@ import {ProjectReportDialog} from './project-report';
 import type {ProjectReportInput} from '../../../packages/contracts/reports';
 import type {ProjectDocumentMap} from '../../../packages/contracts/project-links';
 import {FileGlyph,ProjectFileMap,ProjectFileOverview} from './project-file-map';
+import {ProjectStorage} from './project-storage';
 
-type Category='General'|'AI Models'|'Approved templates'|'Privacy and Security'|'Advanced hardware settings'|'Software Updates';
+type Category='General'|'AI Models'|'Storage'|'Approved templates'|'Privacy and Security'|'Advanced hardware settings'|'Software Updates';
 type Dialog='review'|'project'|'form'|'preview'|'report'|'project-settings'|'versions'|'document-map'|null;
 interface SettingsContent { General:React.ReactNode; 'AI Models':React.ReactNode; 'Privacy and Security':React.ReactNode; Advanced:React.ReactNode }
 const empty:ChatSnapshot={projects:[],conversations:[],assistants:[]};
@@ -306,7 +307,7 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
     try{setDocumentMap(await api.analyseDocumentLinks(project.id));}catch(cause){setError(String(cause));}finally{setMapScanning(false);setWorking(false);}
   }
   const chats=[...data.conversations].sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));
-  const categoryNames:Category[]=['General','AI Models','Approved templates','Privacy and Security','Advanced hardware settings','Software Updates'];
+  const categoryNames:Category[]=['General','AI Models','Storage','Approved templates','Privacy and Security','Advanced hardware settings','Software Updates'];
   const activity=engine?.state==='generating'&&(sending||(workflowOpen&&working))&&engine.conversationId===chat?.id;
   const replaced=new Set(chat?.messages.flatMap(message=>message.replaces?[message.replaces]:[])??[]);
   const visibleMessages=chat?.messages.filter(message=>!replaced.has(message.id))??[];
@@ -337,7 +338,7 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
       {closing&&<div className="chat-alert" role="status">{t('Closing application. Wait until all Pocket processes exit before using the OS eject control.')}</div>}
       {locked&&<div className="chat-alert">{t('Institutional configuration preview. Individual authentication and approved deployment are required before operational use.')}</div>}
       {category?<div className="settings-surface"><div className="settings-tabs">{categoryNames.map(name=><button key={name} className={category===name?'selected':''} onClick={()=>setCategory(name)}>{t(name)}</button>)}</div><div className="settings-content"><h1>{t(category)}</h1>
-        {category==='Software Updates'?<SoftwareUpdates language={language} institutional={locked}/>:category==='Approved templates'?<ApprovedTemplatesPanel projects={data.projects} language={language} locked={locked} working={working} onImport={p=>void run(()=>api.importFiles(p.id,p.conversations[0].id))} onApprove={(id,file,kind)=>void run(()=>api.approveTemplate(id,file,kind))}/>:settings[category==='Advanced hardware settings'?'Advanced':category]}
+        {category==='Software Updates'?<SoftwareUpdates language={language} institutional={locked}/>:category==='Storage'?<ProjectStorage projects={data.projects} language={language} locked={locked||!status.protectedStorage} busy={working||sending||engineLoading||closing} freeBytes={status.storageBytes} mutate={run}/>:category==='Approved templates'?<ApprovedTemplatesPanel projects={data.projects} language={language} locked={locked} working={working} onImport={p=>void run(()=>api.importFiles(p.id,p.conversations[0].id))} onApprove={(id,file,kind)=>void run(()=>api.approveTemplate(id,file,kind))}/>:settings[category==='Advanced hardware settings'?'Advanced':category]}
         {(category==='General'||category==='Advanced hardware settings'||category==='Privacy and Security')&&<button className="primary" onClick={save}>{t('Save preferences')}</button>}
       </div></div>:
       <div className="chat-body"><div className="conversation-column">

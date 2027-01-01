@@ -20,6 +20,7 @@ export function navigation(profile: DeploymentProfile, language: Language): { id
   });
 }
 const fr = {
+  'Storage':'Stockage',
   'WORKSPACE':'ESPACE DE TRAVAIL','Workspace navigation':'Navigation de l’espace','Offline mode':'Mode hors ligne',
   'Close and prepare to eject':'Fermer et préparer l’éjection','Close application':'Fermer l’application','Version':'Version',
   'Setup':'Configuration','Workspace detected':'Espace détecté','Workspace problem':'Problème d’espace',

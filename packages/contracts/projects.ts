@@ -6,10 +6,13 @@ import type {ProjectDocumentMap} from './project-links.ts';
 export const ASSISTANTS = ['General assistant','Administrative assistant','Document analyst','Data analyst','Procedure assistant','Conciliation assistant','Writing assistant','Custom assistant'] as const;
 export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[] }
 export interface ProjectFile { reviewId?:string;reviewRevision?:number; id:string; name:string; relativePath:string; bytes:number; importedAt:string }
+export interface TrashedProjectFile {file:ProjectFile;kind:'document'|'generated';deletedAt:string;attachmentIds:string[];purging?:boolean}
+export type StoragePreview={kind:'text';text:string;editable:boolean;truncated:boolean;sha256:string}|{kind:'image';dataUrl:string}|{kind:'unavailable';reason:string};
+export type StorageAction={action:'edit';text:string;sha256:string}|{action:'trash'|'restore'|'purge';confirmed:true};
 export interface Conversation { id:string; title:string; projectId:string|null; assistant:string; modelId:string|null; messages:ChatMessage[]; attachmentIds:string[]; createdAt:string; modifiedAt:string; formCheck?:AIFormCheckInput }
 export interface ReviewDraft {id:string;body:string;evidence:string;revision:number;createdAt:string;modifiedAt:string}
 export type ReviewAction={action:"new";fromFile?:string;fr:boolean}|{action:"save";id:string;revision:number;body:string}|{action:"approve";id:string;revision:number;format:"pdf"|"docx"|"xlsx";approved:true};
-export interface Project { reviewDrafts?:ReviewDraft[]; id:string; name:string; folder:string; documents:ProjectFile[]; generatedDocuments:ProjectFile[]; approvedTemplates?:ApprovedTemplate[]; conversations:Conversation[]; assistant:string; modelId:string|null; instructions:string; memory?:string; createdAt:string; modifiedAt:string }
+export interface Project { reviewDrafts?:ReviewDraft[]; id:string; name:string; folder:string; documents:ProjectFile[]; generatedDocuments:ProjectFile[]; trashedFiles?:TrashedProjectFile[]; approvedTemplates?:ApprovedTemplate[]; conversations:Conversation[]; assistant:string; modelId:string|null; instructions:string; memory?:string; createdAt:string; modifiedAt:string }
 export interface AssistantDraft { id:string; name:string; instructions:string; modelId:string|null; tools:string[]; knowledgeProjectIds:string[] }
 export interface ChatSnapshot { projects:Project[]; conversations:Conversation[]; assistants:AssistantDraft[] }
 export interface ProjectsAPI {
@@ -21,8 +24,10 @@ export interface ProjectsAPI {
   projectSettings(projectId:string,instructions:string,modelId:string|null,memory?:string):Promise<ChatSnapshot>;
   compareVersions(projectId:string,beforeId:string,afterId:string):Promise<VersionComparison>;
   openFolder():Promise<string|null>;
-  importFiles(projectId:string,conversationId:string):Promise<ChatSnapshot>;
-  dropFiles(projectId:string,conversationId:string,files:File[]):Promise<ChatSnapshot>;
+  importFiles(projectId:string,conversationId:string|null):Promise<ChatSnapshot>;
+  dropFiles(projectId:string,conversationId:string|null,files:File[]):Promise<ChatSnapshot>;
+  storagePreview(projectId:string,fileId:string):Promise<StoragePreview>;
+  storageAction(projectId:string,fileId:string,input:StorageAction):Promise<ChatSnapshot>;
   removeAttachment(conversationId:string,fileId:string):Promise<ChatSnapshot>;
   attachExisting(conversationId:string,fileId:string):Promise<ChatSnapshot>;
   select(conversationId:string,assistant:string,modelId:string|null):Promise<ChatSnapshot>;

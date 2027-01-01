@@ -109,6 +109,8 @@ export class BrowserPersonalServices {
       'report-review':idle((chat,input)=>{if(this.parser.isBusy()||this.conversations.isBusy())throw new Error('Another local task is active');return this.projects.reviewReport(chat,input);}),
       'generated-preview':idle((project,file)=>this.projects.previewGenerated(project,file)),
       'project-export':idle((project,file,approved)=>this.projects.exportProjectFile(project,file,approved)),
+      'storage-preview':idle((project,file)=>{if(this.conversations.isBusy()||this.parser.isBusy()||this.inference.isBusy())throw new Error('Another local task is active');return this.projects.storagePreview(project,file);}),
+      'storage-action':idle((project,file,input)=>{if(this.conversations.isBusy()||this.parser.isBusy()||this.inference.isBusy())throw new Error('Another local task is active');return this.projects.storageAction(project,file,input);}),
       'workflows-list':guard(chat=>this.workflows.list(chat)),'workflows-prepare':idle((chat,recipe,instruction)=>this.workflows.prepare(chat,recipe,instruction)),
       'workflows-run':guard(id=>{if(this.conversations.isBusy()||this.projects.isDocumentLinkScanBusy())throw new Error('Another local task is active');return this.workflows.run(id);}),
       'workflows-approve':idle(id=>this.workflows.approve(id)),'workflows-cancel':guard(id=>this.workflows.cancel(id)),
