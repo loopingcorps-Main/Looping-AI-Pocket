@@ -1,8 +1,10 @@
-# Looping AI Pocket — Personal Edition 0.5.14 development source
+# Looping AI Pocket — Personal Edition 0.5.15 development source
 
 A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
 ## English
+
+**0.5.15 development source update:** Compact project chat with file scope selection, /filename autocomplete, per-request project file targeting, collapsed sources and analysis notes, plus a bilingual offline Feature Updates roadmap in Settings. The seven future capabilities remain partial or planned. Genuine USB embedding and native macOS acceptance are pending.
 
 **0.5.14 development source update:** Adaptive HTTP 413 recovery, encrypted partial-vector cache preservation, bounded multi-pass document summaries and measured pass/excerpt coverage. The summary remains subject to extraction and local context limits.
 

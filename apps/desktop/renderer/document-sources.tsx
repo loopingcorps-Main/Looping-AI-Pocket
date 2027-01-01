@@ -12,14 +12,16 @@ export function DocumentSources({message,language}:{message:ChatMessage;language
   if(!sources.length&&!message.documentWarnings?.length&&!message.documentRead)return null;
   return <section className="document-sources">
     {message.documentRead&&<DocumentReadCard report={message.documentRead} language={language}/>}
-    {sources.length>0&&<><h4>{t(message.role==='assistant'?'Source excerpts supplied to the model':'Extracted source excerpts')}</h4><small>{t('Review the quoted evidence before relying on the response.')}</small>
-      {sources.map(source=><details key={source.label} className="source-excerpt" open={message.role==='tool'?true:undefined}>
+    {sources.length>0&&<details className="source-disclosure"><summary>{t('Sources')} ({sources.length}){(unknown.length>0||message.role==='assistant'&&!references.size)&&<small className="source-citation-notice">{t('Check citations')}</small>}</summary><div className="source-disclosure-body"><small>{t('Review the quoted evidence before relying on the response.')}</small>
+      {sources.map(source=><details key={source.label} className="source-excerpt">
         <summary><b>[{source.label}]</b> {source.fileName} · {source.locator}{message.role==='assistant'&&references.has(source.label)?' · '+t('Referenced in response'):''}</summary>
         {source.webUrl&&<small className="web-source-url">{source.webUrl} · {t('Retrieved')} {source.retrievedAt}</small>}
         <blockquote>{source.text}</blockquote><small>SHA-256 {source.sha256}</small>
-      </details>)}</>}
-    {unknown.length>0&&<p role="status">{t('Unresolved model references')}: {unknown.join(', ')}</p>}
-    {message.role==='assistant'&&sources.length>0&&!references.size&&<p role="status">{t('The model did not include source labels. Verify the answer against the supplied excerpts.')}</p>}
-    {message.documentWarnings?.map((warning,index)=><p className="capability-note" key={index}>{warning}</p>)}
+      </details>)}
+      {unknown.length>0&&<p role="status">{t('Unresolved model references')}: {unknown.join(', ')}</p>}
+      {message.role==='assistant'&&!references.size&&<p role="status">{t('The model did not include source labels. Verify the answer against the supplied excerpts.')}</p>}
+    </div></details>}
+    {!sources.length&&unknown.length>0&&<p role="status">{t('Unresolved model references')}: {unknown.join(', ')}</p>}
+    {!!message.documentWarnings?.length&&(sources.length||message.documentRead?<details className="source-disclosure"><summary>{t('Analysis notes')} ({message.documentWarnings.length})</summary><div className="source-disclosure-body">{message.documentWarnings.map((warning,index)=><p className="capability-note" key={index}>{warning}</p>)}</div></details>:message.documentWarnings.map((warning,index)=><p className="capability-note" key={index}>{warning}</p>))}
   </section>;
 }

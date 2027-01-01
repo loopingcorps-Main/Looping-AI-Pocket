@@ -80,6 +80,39 @@ test('Markdown invalid UTF-8 and empty documents are reported instead of masquer
   vault.lock();
 });
 
+test('ordinary project chat searches its existing files without attachments, scopes slash references per message, and keeps retry isolated',async t=>{
+  const {ws,vault,store}=await fixture(t);
+  const project=store.createProject('Fictional project automatically scoped').projects[0],original=project.conversations[0];
+  const a=upload(ws,store,project,original,'README.md',Buffer.from('Overview: fictional population code CEDAR-123.'));
+  const b=upload(ws,store,project,original,'Game Rules.md',Buffer.from('Fictional rule: OAK-456.'));
+  const c=upload(ws,store,project,original,'Notes.txt',Buffer.from('Fictional note: BIRCH-789.'));
+  const other=store.createProject('Other fictional project').projects.find(p=>p.id!==project.id);
+  upload(ws,store,other,other.conversations[0],'Secret.md',Buffer.from('OTHER-PROJECT-SECRET'));
+  const chat=store.createConversation(project.id).projects.find(p=>p.id===project.id).conversations.at(-1);
+  assert.deepEqual(chat.attachmentIds,[]);
+  const state={state:'ready',activeModel:{id:'models/fixture.gguf'},settings:{context:4096},engine:'ollama'};
+  const received=[];
+  const service=new ConversationService(store,{status:()=>state,generateConversation:async(id,messages)=>{received.push(JSON.stringify(messages));return {...state,generation:'complete',response:'Controlled response [S1].'};}},()=>state.activeModel.id,()=>false);
+  const lookup=result=>result.projects.find(p=>p.id===project.id).conversations.find(item=>item.id===chat.id);
+  const all=lookup(await service.send(chat.id,'What do these files describe?',undefined,'project'));
+  assert.deepEqual(all.messages[0].projectFileIds,[a.id,b.id,c.id]);
+  assert.deepEqual(new Set(all.messages.at(-1).sources.map(s=>s.fileId)),new Set([a.id,b.id,c.id]));
+  assert.match(received.at(-1),/CEDAR-123/);assert.match(received.at(-1),/OAK-456/);assert.match(received.at(-1),/BIRCH-789/);assert.doesNotMatch(received.at(-1),/OTHER-PROJECT-SECRET/);
+  assert.deepEqual(all.attachmentIds,[]);
+  const focused=lookup(await service.send(chat.id,'Read /"Game Rules.md"',undefined,'project'));
+  assert.deepEqual(focused.messages.at(-2).projectFileIds,[b.id]);
+  assert.deepEqual(new Set(focused.messages.at(-1).sources.map(s=>s.fileId)),new Set([b.id]));
+  assert.match(received.at(-1),/OAK-456/);assert.doesNotMatch(received.at(-1),/CEDAR-123|BIRCH-789|OTHER-PROJECT-SECRET/);
+  const retry=lookup(await service.retry(chat.id,'regenerate'));
+  assert.deepEqual(new Set(retry.messages.at(-1).sources.map(s=>s.fileId)),new Set([b.id]));
+  await assert.rejects(service.send(chat.id,'Read /"Secret.md"',undefined,'project'),/not found/);
+  const chatOnly=lookup(await service.send(chat.id,'Hello without reading files',undefined,'none'));
+  assert.deepEqual(chatOnly.messages.at(-2).projectFileIds,[]);
+  assert.equal(chatOnly.messages.at(-1).sources,undefined);
+  assert.deepEqual(lookup(store.list()).attachmentIds,[]);
+  vault.lock();
+});
+
 test('Markdown limits and control characters are explicit, with accurate mixed-newline locators',async t=>{
   const {ws,vault,store}=await fixture(t);
   const project=store.createProject('Fictional limits').projects[0],chat=project.conversations[0];

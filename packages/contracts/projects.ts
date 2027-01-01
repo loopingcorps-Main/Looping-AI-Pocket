@@ -5,7 +5,7 @@ import type {DocumentSource} from './documents.ts';
 import type {ProjectReportInput,SpreadsheetInspection} from './reports.ts';
 import type {ProjectDocumentMap} from './project-links.ts';
 export const ASSISTANTS = ['General assistant','Administrative assistant','Document analyst','Data analyst','Procedure assistant','Conciliation assistant','Writing assistant','Custom assistant'] as const;
-export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; documentRead?:DocumentReadReport; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[] }
+export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; documentRead?:DocumentReadReport; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[]; projectFileIds?:string[] }
 export interface ProjectFile { reviewId?:string;reviewRevision?:number; id:string; name:string; relativePath:string; bytes:number; importedAt:string }
 export interface TrashedProjectFile {file:ProjectFile;kind:'document'|'generated';deletedAt:string;attachmentIds:string[];purging?:boolean}
 export type StoragePreview={kind:'text';text:string;editable:boolean;truncated:boolean;sha256:string}|{kind:'image';dataUrl:string}|{kind:'unavailable';reason:string};
@@ -32,7 +32,7 @@ export interface ProjectsAPI {
   removeAttachment(conversationId:string,fileId:string):Promise<ChatSnapshot>;
   attachExisting(conversationId:string,fileId:string):Promise<ChatSnapshot>;
   select(conversationId:string,assistant:string,modelId:string|null):Promise<ChatSnapshot>;
-  addMessage(conversationId:string,text:string):Promise<ChatSnapshot>;
+  addMessage(conversationId:string,text:string,scope?:'project'|'none'):Promise<ChatSnapshot>;
   retry(conversationId:string):Promise<ChatSnapshot>;
   regenerate(conversationId:string):Promise<ChatSnapshot>;
   assistantDraft(input:Omit<AssistantDraft,'id'>):Promise<ChatSnapshot>;

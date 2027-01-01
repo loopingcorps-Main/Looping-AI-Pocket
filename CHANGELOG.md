@@ -1,5 +1,12 @@
 # Changes / Modifications
 
+## 0.5.15 - Compact project chat and Feature Updates
+
+- Use managed project-readable files by default, select exact files with `/filename` autocomplete or Use in message, and select Chat only to opt out of new file reading. Preserve per-message scope for regeneration, explicit workflow/form attachment scope and project isolation.
+- Keep source evidence and analysis notes collapsed by default while retaining review access, progress, embedding diagnostics and report evidence.
+- Add Settings > Feature Updates: seven owner-selected roadmap capabilities, completed-only progress, priorities, exact current limitations, recent improvements and a shortcut to Software Updates. English/French; bundled offline, no automatic requests. Three partial and four planned; no future feature falsely marked complete.
+- Application-only Personal development update. TypeScript and both builds passed; full regression 236 passed, four pre-existing Windows link-creation permission failures, three skipped. Genuine USB embedding/chat, live UI and native macOS validation remain pending.
+
 ## 0.5.14 - Personal development update / mise à jour de développement personnelle
 
 - Recover local HTTP 413 embedding errors by retrying smaller batches and splitting individually oversized passages. Retain validated encrypted vectors and report skipped passages.

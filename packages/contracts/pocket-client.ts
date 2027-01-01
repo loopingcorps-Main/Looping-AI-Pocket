@@ -63,7 +63,7 @@ return {
     removeAttachment: (chat,file) => invoke('pocket:attachment-remove',chat,file),
     attachExisting: (chat,file) => invoke('pocket:attachment-existing',chat,file),
     select: (chat,assistant,model) => invoke('pocket:chat-select',chat,assistant,model),
-    addMessage: (chat,text) => invoke('pocket:chat-message',chat,text),
+    addMessage: (chat,text,scope) => scope===undefined?invoke('pocket:chat-message',chat,text):invoke('pocket:chat-message',chat,text,scope),
     retry: chat => invoke('pocket:chat-retry',chat),
     regenerate: chat => invoke('pocket:chat-regenerate',chat),
     assistantDraft: input => invoke('pocket:assistant-draft',input),

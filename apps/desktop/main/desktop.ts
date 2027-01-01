@@ -345,7 +345,7 @@ else {
     ipcMain.handle('pocket:attachment-existing',(event,chat,file)=>{authorizeWorkflowIdle(event);return projects.attachExisting(chat,file);});
     ipcMain.handle('pocket:attachment-remove',(event,chat,file)=>{authorizeWorkflowIdle(event);return projects.removeAttachment(chat,file);});
     ipcMain.handle('pocket:chat-select',(event,chat,assistant,model)=>{authorizeWorkflowIdle(event);return projects.select(chat,assistant,model);});
-    ipcMain.handle('pocket:chat-message',(event,chat,text)=>{authorizeWorkflowIdle(event);return conversationService.send(chat,text);});
+  ipcMain.handle('pocket:chat-message',(event,chat,text,scope)=>{authorizeWorkflowIdle(event);return conversationService.send(chat,text,undefined,scope);});
     ipcMain.handle('pocket:chat-retry',(event,chat)=>{authorizeWorkflowIdle(event);return conversationService.retry(chat,'retry');});
     ipcMain.handle('pocket:chat-regenerate',(event,chat)=>{authorizeWorkflowIdle(event);return conversationService.retry(chat,'regenerate');});
     ipcMain.handle('pocket:assistant-draft',(event,input)=>{authorizeInference(event);return projects.assistantDraft(input);});

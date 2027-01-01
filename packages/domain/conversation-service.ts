@@ -34,13 +34,13 @@ export class ConversationService {
     try{const created=this.projects.createFormCheck(conversationId,input);return await this.generate(created,'send');}
     finally{this.busy=false;}
   }
-  async send(conversationId:unknown,text:unknown,workflow?:{id:string;documents:AttachmentAnalysis;signal:AbortSignal;translation?:boolean}):Promise<ChatSnapshot>{
+  async send(conversationId:unknown,text:unknown,workflow?:{id:string;documents:AttachmentAnalysis;signal:AbortSignal;translation?:boolean},scope?:unknown):Promise<ChatSnapshot>{
     if(this.busy||this.closing())throw new Error('A conversation request is already active');
     this.busy=true;
     try{
       workflow?.signal.throwIfAborted();
       if(workflow&&!this.available(conversationId))throw new Error('Load a verified local model before running this workflow');
-      this.projects.addMessage(conversationId,text,workflow?.id);
+      this.projects.addMessage(conversationId,text,workflow?.id,scope);
       if(!this.available(conversationId))return this.projects.list();
       return await this.generate(conversationId,'send',workflow);
     }finally{this.busy=false;}
@@ -66,7 +66,7 @@ export class ConversationService {
     const candidate=!workflow?this.embeddingModel?.():null;
     const embedding:EmbeddingProvider|undefined=candidate?(work,signal)=>this.inference.withEmbeddings(candidate,work,signal):undefined;
     const update=(patch:Partial<DocumentReadProgress>)=>{if(!patch.totalFiles&&!this.documentProgress)return;this.documentProgress={...(this.documentProgress??{conversationId,phase:"reading",totalFiles:0,checkedFiles:0,readableFiles:0,chunks:0,embedding:"pending",queryEmbedded:false,vectorsCreated:0,vectorsCached:0,vectorsPlanned:0,filesUsed:0,excerptsUsed:0}),...patch};};
-    const documents=workflow?.documents??await this.projects.attachmentSources(conversationId,initial.prompt,undefined,false,embedding,update);
+    const documents=workflow?.documents??await this.projects.attachmentSources(conversationId,initial.prompt,undefined,false,embedding,update,initial.projectScoped?initial.fileIds:undefined);
     workflow?.signal.throwIfAborted();
     const context=this.projects.conversationContext(conversationId,mode,state.settings.context,documents,!workflow,workflow?.translation);
     if(context.anchor!==initial.anchor)throw new Error('Conversation changed during document analysis');

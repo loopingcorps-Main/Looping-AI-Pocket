@@ -97,7 +97,7 @@ export class BrowserPersonalServices {
       'projects-open':guard(id=>{const project=this.projects.list().projects.find(item=>item.id===id);return project?this.projects.openFolder(workspace.resolve(project.folder)):null;}),
       'attachment-existing':idle((chat,file)=>this.projects.attachExisting(chat,file)),'attachment-remove':idle((chat,file)=>this.projects.removeAttachment(chat,file)),
       'chat-select':idle((chat,assistant,model)=>this.projects.select(chat,assistant,model)),
-      'chat-message':idle((chat,text)=>this.conversations.send(chat,text)),'chat-retry':idle(chat=>this.conversations.retry(chat,'retry')),'chat-regenerate':idle(chat=>this.conversations.retry(chat,'regenerate')),
+      'chat-message':idle((chat,text,scope)=>this.conversations.send(chat,text,undefined,scope)),'chat-retry':idle(chat=>this.conversations.retry(chat,'retry')),'chat-regenerate':idle(chat=>this.conversations.retry(chat,'regenerate')),
       'assistant-draft':guard(input=>this.projects.assistantDraft(input)),
       'project-instructions':idle((project,text)=>this.projects.projectInstructions(project,text)),
       'template-approve':guard((project,file,kind)=>this.projects.approveTemplate(project,file,kind)),
