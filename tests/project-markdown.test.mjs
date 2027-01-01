@@ -101,9 +101,9 @@ test('six Markdown documents are represented in a broad summary at a 2048-token 
   const names=['AGENTS.md','CHANGELOG.md','DOCUMENTATION_INDEX.md','GAME_RULES.md','PROJECT_STATUS.md','README.md'];
   for(const [i,name] of names.entries())upload(ws,store,project,chat,name,Buffer.from('Overview: fictional game chapter '+(i+1)+' describes a unique activity '+('detail '.repeat(28))+'\n'+('Routine information about fictional game systems.\n'.repeat(90))));
   const state={state:'ready',activeModel:{id:'models/fixture.gguf'},settings:{context:2048},engine:'ollama'};
-  let service,progress,received;
+  let service,progress,received;const passes=[];
   const local={status:()=>state,generateConversation:async(id,messages,maxTokens)=>{
-    progress=service.progress();received=messages;assert.equal(maxTokens,512);
+    progress=service.progress();received=messages;if(progress.phase==="summarising"){assert.equal(maxTokens,192);passes.push({progress,messages});}else assert.equal(maxTokens,512);
     return {...state,generation:'complete',response:'A fictional game has different activities [S1].'};
   }};
   service=new ConversationService(store,local,()=>state.activeModel.id);
@@ -111,7 +111,7 @@ test('six Markdown documents are represented in a broad summary at a 2048-token 
   const answer=result.projects[0].conversations[0].messages.at(-1);
   assert.equal(progress.phase,'generating');assert.equal(progress.checkedFiles,6);assert.equal(progress.readableFiles,6);
   assert.equal(progress.embedding,'not-available');assert.equal(progress.queryEmbedded,false);
-  assert.equal(answer.documentRead.filesUsed,6);assert.equal(new Set(answer.sources.map(s=>s.fileName)).size,6);
+  assert.equal(answer.documentRead.filesUsed,6);assert.ok(passes.length>=6);assert.equal(answer.documentRead.summaryPassesCompleted,passes.length);assert.ok(answer.documentRead.excerptsUsed>24);assert.match(answer.text,/Document-by-document findings/);assert.equal(new Set(answer.sources.map(s=>s.fileName)).size,6);
   assert.ok(names.every(name=>JSON.stringify(received).includes(name)));
   assert.ok(answer.documentRead.chunks>answer.documentRead.excerptsUsed);
   assert.equal(service.progress(),null);

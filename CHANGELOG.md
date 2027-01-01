@@ -1,5 +1,13 @@
 # Changes / Modifications
 
+## 0.5.14 - Personal development update / mise à jour de développement personnelle
+
+- Recover local HTTP 413 embedding errors by retrying smaller batches and splitting individually oversized passages. Retain validated encrypted vectors and report skipped passages.
+- Provide bounded per-document summary passes, document-by-document findings, progress and measured excerpt coverage. Prioritise introductory, retrieved and distributed source passages; no exhaustive full-document claim.
+- Preserve offline and encrypted Personal operation, explicit spreadsheet-cell lookups, form checks, translation and workflows.
+- TypeScript, both builds and 16 focused tests passed; 230 regression tests passed, four existing link-creation permission failures and three skips. Genuine USB 0.5.14 embedding/chat and macOS execution remain unverified.
+
+
 ## 0.5.13 - Personal development update / mise à jour de développement personnelle
 
 - Show a measured document-reading progress card in chat: files checked, extracted excerpts, embedding vectors generated and cache reused, and answer generation. Report verified semantic retrieval separately from keyword fallback with concrete local failure reasons.

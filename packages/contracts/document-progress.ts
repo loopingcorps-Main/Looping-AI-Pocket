@@ -11,11 +11,15 @@ export interface DocumentReadReport {
   vectorsCreated:number;
   vectorsCached:number;
   vectorsPlanned:number;
+  embeddingRetries?:number;
+  vectorsSkipped?:number;
+  summaryPassesCompleted?:number;
+  summaryPassesPlanned?:number;
   filesUsed:number;
   excerptsUsed:number;
 }
 export interface DocumentReadProgress extends DocumentReadReport {
   conversationId:string;
-  phase:'reading'|'embedding'|'ranking'|'generating';
+  phase:'reading'|'embedding'|'ranking'|'summarising'|'generating';
   currentFile?:string;
 }

@@ -79,7 +79,7 @@ export class OllamaEngine implements SharedLocalEngine{
     if(!this.transport||!this.plan||!this.state.settings||this.generating||this.embeddingWork||this.state.state!=='ready')throw new Error('Local embedding runtime unavailable');
     const transport=this.transport,chat=this.plan,settings=this.state.settings,controller=new AbortController();
     this.controller=controller;
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(60000),...(external?[external]:[])]);
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(120000),...(external?[external]:[])]);
     this.state.state='generating';this.state.generation='idle';
     const task=(async()=>{
       try{

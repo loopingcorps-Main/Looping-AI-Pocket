@@ -157,3 +157,49 @@ test('chat progress reports actual completed query and batch vectors, cache reus
   assert.equal(third.embedding,'fallback');assert.equal(third.embeddingReason,'memory');assert.equal(third.queryEmbedded,false);
   assert.equal(service.progress(),null);vault.lock();
 });
+test('HTTP 413 shrinks embedding batches and splits rejected individual passages without truncating evidence; encrypted cache reused',async t=>{
+  const {ws,store,vault}=await fixture(t),project=store.createProject('Fictional payload limit').projects[0],chat=project.conversations[0];
+  const long='Fictional game rules '+('game feature '.repeat(13));
+  const file=upload(ws,store,project,chat,'rules.md',Array.from({length:12},(_,i)=>long+' '+i).join('\n'));
+  const updates=[],calls=[];
+  const bounded=async work=>work({key,embed:async(input,role)=>{
+    calls.push({role,count:input.length});
+    if(role==='document'&&(input.length>2||input.some(text=>text.length>100)))throw new Error('Ollama /api/embed failed (413): input too long');
+    return input.map(()=>[1,0,0,0,0,0,0,0]);
+  }});
+  const first=await store.attachmentSources(chat.id,'game rules',undefined,false,bounded,p=>updates.push(p));
+  assert.ok(first.sources.some(s=>s.text.includes(long)));assert.ok(updates.some(p=>p.embeddingRetries>0));
+  assert.equal(updates.filter(p=>p.vectorsCreated!==undefined).at(-1).vectorsCreated,12);
+  assert.ok(updates.some(p=>p.embedding==='semantic'));
+  assert.ok(ws.isEncryptedFile(project.folder+'/Conversations/.semantic-'+file.id+'.json'));
+  calls.length=0;updates.length=0;
+  await store.attachmentSources(chat.id,'game rules',undefined,false,bounded,p=>updates.push(p));
+  assert.ok(updates.some(p=>p.vectorsCached===12));assert.ok(calls.every(c=>c.role==='query'));vault.lock();
+});
+test('successful vectors are cached when a later embedding batch fails',async t=>{
+  const {ws,store,vault}=await fixture(t),project=store.createProject('Fictional interrupted index').projects[0],chat=project.conversations[0];
+  const file=upload(ws,store,project,chat,'notes.md',Array.from({length:18},(_,i)=>'Detail '+i).join('\n'));
+  let batches=0;
+  const fallback=await store.attachmentSources(chat.id,'details',undefined,false,async work=>work({key,embed:async(input,role)=>{
+    if(role==='document'&&++batches>1)throw new Error('Local runtime failed');
+    return input.map(()=>[1,0,0,0,0,0,0,0]);
+  }}));
+  assert.ok(fallback.warnings.some(w=>w.includes('keyword matching used')));
+  const cached=project.folder+'/Conversations/.semantic-'+file.id+'.json';
+  assert.ok(ws.isEncryptedFile(cached));
+  assert.equal(Object.keys(JSON.parse(ws.readProtectedFile(cached,4*1024**2).toString()).entries).length,8);
+  vault.lock();
+});
+test('a permanently rejected passage does not discard other valid semantic vectors',async t=>{
+  const {ws,store,vault}=await fixture(t),project=store.createProject('Fictional rejected vector').projects[0],chat=project.conversations[0];
+  upload(ws,store,project,chat,'notes.md','Normal fictional text\nREJECT_ONLY\nMore normal fictional text');
+  const progress=[];
+  const result=await store.attachmentSources(chat.id,'fictional',undefined,false,async work=>work({key,embed:async(input,role)=>{
+    if(role==='document'&&input.some(text=>text.includes('REJECT_ONLY')))throw new Error('Ollama /api/embed failed (413): input too long');
+    return input.map(()=>[1,0,0,0,0,0,0,0]);
+  }}),p=>progress.push(p));
+  assert.ok(progress.some(p=>p.embedding==='semantic'));
+  assert.ok(progress.some(p=>p.vectorsSkipped===1&&p.vectorsCreated===2));
+  assert.ok(result.warnings.some(w=>w.includes('passages still exceeded')));
+  vault.lock();
+});

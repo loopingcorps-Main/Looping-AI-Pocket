@@ -1,8 +1,10 @@
-# Looping AI Pocket — Personal Edition 0.5.12 development source
+# Looping AI Pocket — Personal Edition 0.5.14 development source
 
 A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
 ## English
+
+**0.5.14 development source update:** Adaptive HTTP 413 recovery, encrypted partial-vector cache preservation, bounded multi-pass document summaries and measured pass/excerpt coverage. The summary remains subject to extraction and local context limits.
 
 **0.5.13 development source update:** In-chat document reading and embedding progress, saved per-response coverage, actual semantic ranking versus keyword fallback with diagnostic reasons, and improved multi-document summary selection. Full document synthesis remains bounded by extraction and context limits.
 
@@ -39,6 +41,10 @@ Looping AI Pocket est un espace de travail IA local et portable destiné à un u
 Consultez le [démarrage rapide bilingue](docs/user/QUICK_START_EN_FR.md), le [guide utilisateur complet](docs/user/USER_GUIDE_EN_FR.md) et les [instructions de test Mac](docs/START_HERE_MAC.md).
 
 Read the [document map and embedding setup guide / guide de la carte documentaire et des embeddings](docs/user/DOCUMENT_MAP_EN_FR.md).
+
+## 0.5.14 development validation
+
+16 focused tests, TypeScript and both builds passed. Full regression: 230 passed, four known Windows link-creation permission failures and three skips. Actual 0.5.14 embedding/chat inference on the physical USB and native macOS acceptance remain pending.
 
 ## 0.5.13 development validation
 

@@ -22,6 +22,8 @@ test('document progress renders measured counts, indeterminate stages and truthf
   assert.match(reading,/<progress[^>]+max="6"[^>]+value="3"/);assert.match(reading,/README.md/);
   const embedding=render({...base,phase:'embedding',embedding:'running',queryEmbedded:true,vectorsPlanned:24,vectorsCreated:8},true);
   assert.match(embedding,/<progress[^>]+max="24"[^>]+value="8"/);
+  const summarising=render({...base,phase:"summarising",embedding:"semantic",summaryPassesPlanned:12,summaryPassesCompleted:4,currentFile:"README.md",embeddingRetries:3,vectorsSkipped:1,excerptsUsed:35},true);
+  assert.match(summarising,/<progress[^>]+max="12"[^>]+value="4"/);assert.match(summarising,/Smaller-request retries after HTTP 413/);assert.match(summarising,/README.md/);
   const generating=render({...base,phase:'generating',embedding:'fallback',embeddingReason:'memory',filesUsed:2,excerptsUsed:4},true);
   assert.match(generating,/Insufficient available system RAM/);assert.doesNotMatch(generating,/<progress[^>]+value=/);
   assert.match(render({...base,embedding:'semantic',queryEmbedded:true,vectorsCached:24},false),/Semantic retrieval used/);

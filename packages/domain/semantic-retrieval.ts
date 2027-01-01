@@ -4,6 +4,7 @@ import type {DocumentSource} from '../contracts/documents.ts';
 import type {Workspace} from './workspace.ts';
 
 export interface EmbeddingSession {key:string;embed(input:string[],role:'query'|'document'):Promise<number[][]>}
+const tooLarge=(error:unknown)=>error instanceof Error&&/(?:HTTP\s+413\b|failed\s*\(413\)|status\s+413\b)/i.test(error.message);
 export type EmbeddingProvider=<T>(work:(session:EmbeddingSession)=>Promise<T>,signal?:AbortSignal)=>Promise<T>;
 const CHUNKS_PER_REQUEST=64, CACHE_ENTRIES=128, CACHE_BYTES=4*1024**2, BATCH=8;
 type Cache={version:1;model:string;sha256:string;entries:Record<string,string>};
@@ -36,7 +37,7 @@ function readCache(workspace:Workspace,relative:string,model:string,sha256:strin
 /** Rerank actual excerpts, not generated summaries. Existing lexical ranking is
  * retained for unindexed excerpts and is the fallback on errors. Cache is per
  * project/file, tied to the current source digest and embedding model identity. */
-export async function semanticRank(workspace:Workspace,folder:string,query:string,candidates:DocumentSource[],lexical:(source:DocumentSource)=>number,session:EmbeddingSession,signal?:AbortSignal,onProgress?:(progress:{queryEmbedded?:boolean;vectorsCreated?:number;vectorsCached?:number;vectorsPlanned?:number})=>void):Promise<{ranked:DocumentSource[];limited:boolean}>{
+export async function semanticRank(workspace:Workspace,folder:string,query:string,candidates:DocumentSource[],lexical:(source:DocumentSource)=>number,session:EmbeddingSession,signal?:AbortSignal,onProgress?:(progress:{queryEmbedded?:boolean;vectorsCreated?:number;vectorsCached?:number;vectorsPlanned?:number;embeddingRetries?:number;vectorsSkipped?:number})=>void):Promise<{ranked:DocumentSource[];limited:boolean;skipped?:number}>{
   if(!workspace.isProtectedStorageUnlocked())throw new Error('Unlock encrypted storage for semantic retrieval');
   if(!/^projects\/[^/]+$/.test(folder)||!/^ollama-embedding-v1:[a-f0-9]{64}$/.test(session.key))throw new Error('Invalid semantic index scope');
   if(!candidates.length||!query.trim())return {ranked:candidates,limited:false};
@@ -63,25 +64,62 @@ export async function semanticRank(workspace:Workspace,folder:string,query:strin
     pending.push(...selected);
   }
   onProgress?.({vectorsCached:cached.size,vectorsPlanned:pending.length,vectorsCreated:0});
-  for(let i=0;i<pending.length;i+=BATCH){
-    check();const batch=pending.slice(i,i+BATCH),vectors=await session.embed(batch.map(source=>source.text),'document');
-    if(vectors.length!==batch.length)throw new Error('Invalid semantic batch response');check();
-    for(let j=0;j<batch.length;j++){
-      const source=batch[j],vector=unit(vectors[j]);if(vector.length!==queryVector.length)throw new Error('Embedding dimensions changed');
-      cached.set(source,vector);const record=records.get(source.fileId)!;
-      record.cache.entries[identity(source)]=encode(vector);record.dirty=true;
+  let completed=0,skipped=0,retries=0;
+  const report=()=>onProgress?.({vectorsCreated:completed,vectorsSkipped:skipped,embeddingRetries:retries});
+  const persist=()=>{
+    check();
+    for(const {cache,relative,dirty} of records.values())if(dirty){
+      check();cache.entries=Object.fromEntries(Object.entries(cache.entries).slice(-CACHE_ENTRIES));
+      const bytes=Buffer.from(JSON.stringify(cache));try{if(bytes.length>CACHE_BYTES)throw new Error('Semantic cache size limit');workspace.writeProtectedFile(relative,bytes);}finally{bytes.fill(0);}
     }
-    onProgress?.({vectorsCreated:Math.min(i+BATCH,pending.length)});
+  };
+  // Reduce batch size for HTTP 413. Isolate a rejected passage; split only that
+  // passage into smaller pieces and combine actual validated vectors. Keep the
+  // original quoted passage intact; do not change or truncate source evidence.
+  const invoke=async(input:string[],depth=0):Promise<(number[]|null)[]>=>{
+    check();
+    try{
+      const output=await session.embed(input,'document');check();
+      if(output.length!==input.length)throw new Error('Invalid semantic batch response');
+      return output.map(vector=>{const v=unit(vector);if(v.length!==queryVector.length)throw new Error('Embedding dimensions changed');return v;});
+    }catch(error){
+      check();if(!tooLarge(error))throw error;
+      retries++;report();
+      if(input.length>1){const mid=Math.ceil(input.length/2);return [...await invoke(input.slice(0,mid),depth),...await invoke(input.slice(mid),depth)];}
+      const chars=Array.from(input[0]);
+      if(depth>=3||chars.length<24)return [null];
+      const mid=Math.ceil(chars.length/2);
+      const left=chars.slice(0,mid).join('').trim(),right=chars.slice(mid).join('').trim();
+      if(!left||!right)return [null];
+      const [a]=await invoke([left],depth+1),[b]=await invoke([right],depth+1);
+      // An incomplete split must not be reported as a vector for the whole passage.
+      if(!a||!b)return [null];
+      const combined=a.map((n,i)=>n+b[i]);if(!Math.hypot(...combined))return [null];return [unit(combined)];
+    }
+  };
+  try{
+    for(let i=0;i<pending.length;i+=BATCH){
+      check();const batch=pending.slice(i,i+BATCH),vectors=await invoke(batch.map(source=>source.text));
+      for(let j=0;j<batch.length;j++){
+        const source=batch[j],vector=vectors[j];
+        if(!vector){skipped++;continue;}
+        cached.set(source,vector);const record=records.get(source.fileId)!;
+        record.cache.entries[identity(source)]=encode(vector);record.dirty=true;completed++;
+      }
+      report();
+    }
+  }catch(error){
+    // Preserve validated vectors even if a later request fails. No writes after
+    // cancellation, vault lock or workspace disconnection.
+    if(!signal?.aborted&&workspace.isProtectedStorageUnlocked())try{persist();}catch{/* preserve the engine's original error */}
+    throw error;
   }
-  check();
-  for(const {cache,relative,dirty} of records.values())if(dirty){
-    check();const entries=Object.entries(cache.entries);cache.entries=Object.fromEntries(entries.slice(-CACHE_ENTRIES));
-    const bytes=Buffer.from(JSON.stringify(cache));try{if(bytes.length>CACHE_BYTES)throw new Error('Semantic cache size limit');workspace.writeProtectedFile(relative,bytes);}finally{bytes.fill(0);}
-  }
+  persist();
+  if(!cached.size)throw new Error('Ollama /api/embed failed (413): no passage accepted');
   const maxLexical=candidates.reduce((max,source)=>Math.max(max,lexical(source)),1);
   const scores=new Map(candidates.map(source=>{
     const vector=cached.get(source),similarity=vector?vector.reduce((sum,n,i)=>sum+n*queryVector[i],0):0;
     return [source,0.6*(lexical(source)/maxLexical)+0.4*Math.max(0,similarity)] as const;
   }));
-  return {ranked:[...candidates].sort((a,b)=>scores.get(b)!-scores.get(a)!),limited:cached.size<candidates.length};
+  return {ranked:[...candidates].sort((a,b)=>scores.get(b)!-scores.get(a)!),limited:cached.size<candidates.length,skipped};
 }

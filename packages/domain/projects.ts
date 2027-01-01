@@ -52,7 +52,7 @@ function rasterDimensions(bytes:Buffer,mime:string):[number,number]|null{
   }
   return null;
 }
-export interface AttachmentAnalysis {sources:DocumentSource[];warnings:string[];handled:string[]}
+export interface AttachmentAnalysis {sources:DocumentSource[];warnings:string[];handled:string[];overviewSources?:DocumentSource[]}
 type ReadUpdate=(value:Partial<DocumentReadProgress>)=>void;
 const broadSummary=(query:string)=>/\b(?:summari[sz]e|summeri[sz]e|summary|overview|what (?:is|are) .+ about)\b|r[ée]sum[ée]/i.test(query);
 function embeddingFailure(error:unknown):DocumentReadReport["embeddingReason"]{ const message=error instanceof Error?error.message:""; return /adapter/i.test(message)?"adapter":/RAM|memory/i.test(message)?"memory":/timeout|timed out/i.test(message)||error instanceof Error&&error.name==="TimeoutError"?"timeout":/portable space/i.test(message)?"space":/integrity|architecture|registration|registered local embedding/i.test(message)?"model":/Ollama .*failed \([45][0-9]{2}\)/i.test(message)?"runtime-api":/unavailable/i.test(message)?"unavailable":/invalid|dimensions/i.test(message)?"invalid":"failed"; }
@@ -650,6 +650,7 @@ export class ProjectStore {
         const retrieval=await embedding(session=>semanticRank(this.workspace,project.folder,query,candidates,score,session,signal,progress=>onProgress?.(progress)),signal);
         this.allowed();signal?.throwIfAborted();candidates=retrieval.ranked;onProgress?.({embedding:"semantic"});
         if(retrieval.limited)warnings.push('Semantic index is partial; other excerpts use keyword matching.');
+        if(retrieval.skipped)warnings.push(retrieval.skipped+' passages still exceeded the local embedding limit after smaller requests.');
       }catch(error){signal?.throwIfAborted();if(error instanceof Error&&error.name==='AbortError')throw error;this.allowed();warnings.push('Local semantic retrieval unavailable; keyword matching used.');const code=error instanceof Error?error.message.match(/^Ollama [^\n]*failed \(([45][0-9]{2})\)/)?.[1]:undefined;onProgress?.({embedding:'fallback',embeddingReason:embeddingFailure(error),...(code?{embeddingHttpStatus:Number(code)}:{})});}
     }
     else onProgress?.({embedding:!candidates.length||!query.trim()||found.conversation.formCheck||matchingFiles.size?"not-needed":"not-available"});
@@ -661,7 +662,7 @@ export class ProjectStore {
     // label order is stable for direct multi-document lookups and translations.
     if(!found.conversation.formCheck&&!overview)selected.sort((a,b)=>found.conversation.attachmentIds.indexOf(a.fileId)-found.conversation.attachmentIds.indexOf(b.fileId));
     selected.forEach((source,index)=>{source.label='S'+(index+1);});
-    return {sources:selected,warnings,handled};
+    return {sources:selected,warnings,handled,...(overview&&!matchingFiles.size&&sources.length>24?{overviewSources:sources}:{})};
   }
   async inspectDocuments(conversationId:unknown,prepared?:AttachmentAnalysis,workflowId?:string):Promise<ChatSnapshot>{
     return this.activity.run('search',()=>this.inspectDocumentsTask(conversationId,prepared,workflowId),snapshot=>{

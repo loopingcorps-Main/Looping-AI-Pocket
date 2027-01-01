@@ -24,14 +24,14 @@ function embeddingText(report:DocumentReadReport,fr:boolean){
 }
 export function DocumentReadCard({report,language,live=false}:{report:DocumentReadReport|DocumentReadProgress;language:Language;live?:boolean}){
   const fr=language==='fr',phase='phase' in report?report.phase:undefined;
-  const stage=phase==='reading'?(fr?'Lecture des documents':'Reading documents'):phase==='embedding'?(fr?'Recherche sémantique locale':'Local semantic retrieval'):phase==='ranking'?(fr?'Sélection des extraits':'Selecting excerpts'):phase==='generating'?(fr?'Génération de la réponse':'Generating the answer'):(fr?'Analyse des documents':'Document analysis');
-  const determinate=phase==='reading'&&report.totalFiles>0||phase==='embedding'&&report.vectorsPlanned>0&&report.vectorsCreated<report.vectorsPlanned;
-  const count=phase==='reading'?report.checkedFiles:report.vectorsCreated,total=phase==='reading'?report.totalFiles:report.vectorsPlanned;
+  const stage=phase==='reading'?(fr?'Lecture des documents':'Reading documents'):phase==='embedding'?(fr?'Recherche sémantique locale':'Local semantic retrieval'):phase==='summarising'?(fr?'Synthèse par document':'Summarising documents'):phase==='ranking'?(fr?'Sélection des extraits':'Selecting excerpts'):phase==='generating'?(fr?'Génération de la réponse':'Generating the answer'):(fr?'Analyse des documents':'Document analysis');
+  const determinate=phase==='summarising'&&!!report.summaryPassesPlanned||phase==='reading'&&report.totalFiles>0||phase==='embedding'&&report.vectorsPlanned>0&&report.vectorsCreated<report.vectorsPlanned;
+  const count=phase==='summarising'?(report.summaryPassesCompleted??0):phase==='reading'?report.checkedFiles:report.vectorsCreated,total=phase==='summarising'?(report.summaryPassesPlanned??0):phase==='reading'?report.totalFiles:report.vectorsPlanned;
   const pending=phase==='embedding'&&report.queryEmbedded&&report.vectorsCreated===report.vectorsPlanned;
   return <section className={'document-read-card'+(live?' live':'')} aria-live={live?'polite':undefined} aria-label={stage}>
     <header><strong>{stage}</strong><span>{fr?'Local • Hors ligne':'Local • Offline'}</span></header>
     {live&&<progress aria-label={stage} max={determinate?total:undefined} value={determinate?count:undefined}/>}
-    {live&&phase==='reading'&&'currentFile' in report&&report.currentFile&&<p className="read-current">{report.currentFile}</p>}
+    {live&&(phase==='reading'||phase==='summarising')&&'currentFile' in report&&report.currentFile&&<p className="read-current">{report.currentFile}</p>}
     {live&&phase==='embedding'&&!report.queryEmbedded&&<p>{fr?'Chargement du modèle et vectorisation de la question…':'Loading embedding model and encoding the question…'}</p>}
     {live&&pending&&<p>{fr?'Classement des résultats et restauration du modèle de conversation…':'Ranking results and restoring the chat model…'}</p>}
     <div className="document-read-metrics">
@@ -42,6 +42,8 @@ export function DocumentReadCard({report,language,live=false}:{report:DocumentRe
     </div>
     <p className={'embedding-outcome '+report.embedding}>{embeddingText(report,fr)}</p>
     {(report.queryEmbedded||report.vectorsCreated>0||report.vectorsCached>0)&&<p>{fr?'Question vectorisée : ':'Query vectorised: '}{report.queryEmbedded?(fr?'oui':'yes'):(fr?'non':'no')} · {fr?'Nouveaux vecteurs':'New vectors'}: {report.vectorsCreated}/{report.vectorsPlanned} · {fr?'Cache réutilisé':'Cache reused'}: {report.vectorsCached}</p>}
+    {(report.embeddingRetries??0)>0&&<p>{fr?'Requêtes réduites après HTTP 413':'Smaller-request retries after HTTP 413'}: {report.embeddingRetries} · {fr?'Passages non vectorisés':'Rejected passages'}: {report.vectorsSkipped??0}</p>}
+    {!!report.summaryPassesPlanned&&<p>{fr?'Synthèses terminées':'Document summary passes completed'}: {report.summaryPassesCompleted??0}/{report.summaryPassesPlanned} · {report.excerptsUsed} {fr?'passages transmis':'passages analysed by chat model'}</p>}
     {(!live||phase==='generating')&&<p>{report.excerptsUsed} {fr?'extraits transmis au modèle. La réponse repose sur ces extraits, pas nécessairement sur le contenu intégral.':'excerpts sent to the chat model. The answer uses these excerpts, not necessarily the full contents.'}</p>}
   </section>;
 }
