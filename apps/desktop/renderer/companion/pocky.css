@@ -1,0 +1,65 @@
+/* The actor uses the existing protected playground. Everything drawn stays inside
+   its allocated square; no full-window pointer layer, external shadow or WebGL. */
+.chat-shell>.pocky{position:fixed;left:0;top:0;z-index:12;display:block;contain:layout paint style;isolation:isolate;border:0;padding:0;margin:0;background:none;box-shadow:none;width:0;height:0;cursor:grab;touch-action:none;user-select:none;outline-offset:-3px;-webkit-app-region:no-drag;border-radius:14px}
+.pocky[hidden]{display:none!important}.pocky:active{cursor:grabbing}.pocky *{pointer-events:none;position:absolute}.pocky:focus-visible{outline:2px solid #37dafa}
+.pocky-body,.pocky-rig{inset:0}.pocky-rig{background-repeat:no-repeat;background-position:center;background-size:contain}
+.pocky[data-asset=missing] .pocky-rig{background-image:url('../branding/pocket-logo.png');background-size:52%!important}
+.pocky[data-side=left] .pocky-rig{transform:scaleX(-1)}
+.pocky[data-asset=missing] .pocky-object,.pocky[data-asset=missing] .pocky-reaction{display:none!important}
+.pocky[data-clip=sleeping] .pocky-rig{filter:brightness(.64)}
+.pocky[data-clip=error] .pocky-reaction{display:block;width:10%;height:10%;top:4%;right:5%;border-radius:50%;background:#ffbc56;box-shadow:0 0 5px #ffad44}
+.pocky-label{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;color:var(--text);font-size:12px}
+.pocky-label img,.pocky-intro img{object-fit:contain;pointer-events:none;user-select:none}
+.pocky-settings fieldset{padding:0;border:none;min-width:0;margin:0 0 18px}
+.pocky-intro,.pocky-setting{display:flex;align-items:center;gap:14px}
+.pocky-intro strong{font-size:20px}.pocky-settings .setting{flex-wrap:wrap}
+.pocky-settings input[type=range]{accent-color:var(--accent);width:min(200px,29vw)}
+.pocky-settings input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.pocky-settings output{min-width:57px;text-align:right;font-variant-numeric:tabular-nums}
+.pocky-settings small{color:var(--muted)}
+/* The approved strips carry the character and props. The app only draws an
+   amber state indicator when the actual error clip runs. */
+.neuro-props{inset:0;width:100%;height:100%;overflow:hidden}.neuro-props g{display:none}
+.pocky[data-asset=present][data-prop=page] .neuro-page,
+.pocky[data-asset=present][data-prop=notepad] .neuro-page,
+.pocky[data-asset=present][data-prop=folder] .neuro-folder,
+.pocky[data-asset=present][data-prop=glass] .neuro-glass,
+.pocky[data-asset=present][data-prop=computer] .neuro-keyboard,
+.pocky[data-asset=present][data-prop=data] .neuro-data{display:block}
+@media(prefers-reduced-motion:no-preference){
+  .pocky[data-energy=normal][data-prop=page] .neuro-page,
+  .pocky[data-energy=normal][data-prop=folder] .neuro-folder,
+  .pocky[data-energy=normal][data-prop=glass] .neuro-glass,
+  .pocky[data-energy=normal][data-prop=data] .neuro-data,
+  .pocky[data-energy=normal][data-prop=computer] .neuro-keyboard{animation:neuro-hologram 1.5s steps(4,end) infinite alternate}
+}
+@keyframes neuro-hologram{from{opacity:.64}to{opacity:1}}
+/* New Blender strips contain actual rendered 3D props. Legacy strips keep their
+   lightweight overlay, but never draw both. */
+.pocky[data-baked-props=true] .neuro-props,.pocky[data-baked-props=true] .pocky-reaction{display:none!important}
+
+/* The welcome artwork is a non-interactive crop of the approved original
+   character reference, not a regenerated or restyled face. */
+.neuro-message-space{position:relative;min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;isolation:isolate}
+.neuro-welcome .chat-welcome{position:relative;isolation:isolate;padding-top:clamp(150px,31vh,360px)}
+.neuro-welcome-helmet{position:absolute;z-index:-1;pointer-events:none;user-select:none;top:0;left:50%;transform:translateX(-50%);width:min(430px,82%,38vh);aspect-ratio:638/536;opacity:.64;filter:saturate(1.05) brightness(.86);background:url('../../../../art/neuro/references/Image ChatGPT 2 janv. 2027, 00_30_12.png') 50% 1.55% / 188% auto no-repeat;clip-path:polygon(50% 0%,61% 1%,67% 5%,71% 8%,78% 12%,86% 20%,94% 32%,100% 38%,97% 38%,91% 35%,85% 33%,80% 33%,77% 35%,81% 42%,89% 43%,88% 45%,84% 46%,82% 49%,84% 54%,85% 62%,82% 72%,77% 81%,69% 89%,61% 94%,55% 98%,50% 100%,45% 98%,39% 94%,31% 89%,23% 81%,18% 72%,15% 62%,16% 54%,18% 49%,16% 46%,12% 45%,11% 43%,19% 42%,23% 35%,20% 33%,15% 33%,9% 35%,3% 38%,0% 38%,6% 32%,14% 20%,22% 12%,29% 8%,33% 5%,39% 1%)}
+html[data-theme=light] .neuro-welcome-helmet{opacity:.42;filter:saturate(.9)}
+/* Only the scrolling message viewport is the floating playground. A responsive
+   gutter keeps an always-clear fallback alongside messages, not over controls. */
+.neuro-chat .messages{box-sizing:border-box;padding-left:min(calc(var(--neuro-size,240px) + 16px),max(64px,24%),256px)}
+.neuro-stage.neuro-follow{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;isolation:isolate}
+.neuro-stage>.pocky{position:absolute;left:0;top:0;z-index:1;display:block;contain:layout paint style;isolation:isolate;border:0;padding:0;margin:0;background:none;box-shadow:none;width:0;height:0;cursor:grab;touch-action:none;user-select:none;outline-offset:-3px;-webkit-app-region:no-drag;border-radius:14px;pointer-events:auto}
+@media(prefers-reduced-motion:no-preference){
+  .neuro-follow .pocky[data-roam=true][data-pose=rest]:not([data-energy=still]) .pocky-body{animation:neuro-hover 3.6s steps(12,end) infinite}
+}
+@keyframes neuro-hover{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@media(max-height:650px){.neuro-welcome .chat-welcome{padding-top:clamp(108px,27vh,175px)}.neuro-welcome-helmet{width:min(82%,32vh,260px)}}
+
+.pocky[data-pose=refusal][data-asset=missing] .pocky-rig{filter:hue-rotate(155deg) saturate(1.5)}
+.neuro-refusal-label{font-size:.85em;color:#ff8585;font-weight:600;margin:.5em 0}
+html[data-theme=light] .neuro-refusal-label{color:#ac2437}
+.neuro-follow .pocky{cursor:pointer;touch-action:manipulation}
+.neuro-idle-cube{display:none;left:68%;top:53%;width:12%;height:12%;border:1px solid #02cffe;background:linear-gradient(135deg,#0043fd60,#01defe44);transform:rotate(22deg);box-shadow:inset 0 0 5px #02cffe;}
+.pocky[data-pose=play][data-asset=present] .neuro-idle-cube{display:block}
+@media(prefers-reduced-motion:no-preference){.pocky[data-pose=play]:not([data-energy=still]) .neuro-idle-cube{animation:neuro-cube 1.6s ease-in-out infinite alternate}}
+@keyframes neuro-cube{from{transform:translateY(0) rotate(22deg)}to{transform:translateY(-12%) rotate(45deg)}}

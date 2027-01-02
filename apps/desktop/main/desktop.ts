@@ -167,6 +167,7 @@ function save(input: unknown, setup: boolean): Status {
     language: value.language ?? config.preferences.language ?? deployment.defaultLanguage, setupComplete: setup || config.preferences.setupComplete,
     performanceProfile: value.performanceProfile ?? config.preferences.performanceProfile ?? 'automatic',
     ...(deploymentProfile==='personal'&&value.companion?{companion:value.companion}:{}),
+    ...(deploymentProfile==='personal'&&value.companionAlive?{companionAlive:value.companionAlive}:{}),
     nvidiaMonitoring: deploymentProfile === 'personal' && (value.nvidiaMonitoring ?? config.preferences.nvidiaMonitoring ?? true) };
   saveConfig(workspace, preferences);
   config = { preferences, recovery: null };
@@ -235,7 +236,7 @@ else {
       const contents = fs.readFileSync(path.join(__dirname, asset.slice(1)));
       return new Response(new Uint8Array(contents), { headers: { 'Content-Type': assets[asset], 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'" } });
     });
-    window = new BrowserWindow({ width: 1240, height: 820, minWidth: 850, minHeight: 620, show:!managedLaunch, title: 'Looping AI Pocket', backgroundColor: '#101527', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), session: pocketSession, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, devTools: false } });
+    window = new BrowserWindow({ width: 1240, height: 820, minWidth: 850, minHeight: 620, show:!managedLaunch, title: 'Pocket NEURO – Personal Edition', backgroundColor: '#10151b', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), session: pocketSession, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, devTools: false } });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
     window.webContents.on('will-attach-webview', event => event.preventDefault());

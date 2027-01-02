@@ -1,0 +1,3 @@
+# Baby NEURO runtime artwork
+
+These original approved NEURO reference and transparent 240px animation strips are required by the offline renderer. The original Tripo model, editable Blender project, raw exports, props and development previews are intentionally retained in the private development workspace. The application's build embeds the bounded local strips, not a live 3D renderer. See `licence-information.md` for scoped owner authorisation; code licence does not apply to the character artwork. `clips.json` records frame counts and timing. Local asset integrity metadata for shipped images is in `asset-manifest.json`.

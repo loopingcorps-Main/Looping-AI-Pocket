@@ -1,4 +1,4 @@
-import {validCompanion} from '../contracts/companion.ts';
+import {validCompanion,validCompanionAlive} from '../contracts/companion.ts';
 import type { EditablePreferences } from '../contracts/pocket.ts';
 import { isPerformanceProfile } from '../contracts/hardware.ts';
 
@@ -21,7 +21,7 @@ export function authorizeRequest(expectedSender: unknown, sender: unknown,
 export function parseSettings(input: unknown): EditablePreferences {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid settings');
   const value = input as Record<string, unknown>;
-  if (Object.keys(value).some(key => !['theme', 'diagnostics', 'language', 'performanceProfile', 'nvidiaMonitoring', 'companion'].includes(key)) ||
+  if (Object.keys(value).some(key => !['theme', 'diagnostics', 'language', 'performanceProfile', 'nvidiaMonitoring', 'companion','companionAlive'].includes(key)) ||
       (value.theme !== 'dark' && value.theme !== 'light') ||
       typeof value.diagnostics !== 'boolean' ||
       (value.language !== undefined && value.language !== 'en' && value.language !== 'fr') ||
@@ -31,5 +31,6 @@ export function parseSettings(input: unknown): EditablePreferences {
     ...(value.language === undefined ? {} : { language: value.language }),
     ...(value.performanceProfile === undefined ? {} : { performanceProfile: value.performanceProfile }),
     ...(value.companion===undefined?{}:{companion:validCompanion(value.companion)}),
+    ...(value.companionAlive===undefined?{}:{companionAlive:validCompanionAlive(value.companionAlive)}),
     ...(value.nvidiaMonitoring === undefined ? {} : { nvidiaMonitoring: value.nvidiaMonitoring }) };
 }

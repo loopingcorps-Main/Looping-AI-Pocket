@@ -1,11 +1,14 @@
 import { build } from 'esbuild';
 import fs from 'node:fs';
+import {loadNeuroAssets} from './neuro-assets.mjs';
 import {buildDocumentWorker} from './build-document-worker.mjs';
+const neuroClips=loadNeuroAssets();
+if(!neuroClips)console.warn('Baby NEURO clip set absent: building with static emblem only.');
 fs.mkdirSync('dist/app', {recursive:true});
 await Promise.all([
   build({entryPoints:['apps/desktop/main/index.ts'],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:'dist/app/main.cjs'}),
   build({entryPoints:['apps/desktop/preload/index.ts'],bundle:true,platform:'node',format:'cjs',external:['electron'],outfile:'dist/app/preload.cjs'}),
-  build({entryPoints:['apps/desktop/renderer/index.tsx'],bundle:true,platform:'browser',format:'iife',outfile:'dist/app/renderer.js',loader:{'.png':'dataurl','.webp':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}}),
+  build({entryPoints:['apps/desktop/renderer/index.tsx'],bundle:true,platform:'browser',format:'iife',outfile:'dist/app/renderer.js',loader:{'.png':'dataurl','.webp':'dataurl'},define:{'process.env.NODE_ENV':'"production"','__NEURO_CLIPS__':JSON.stringify(neuroClips)}}),
   buildDocumentWorker('dist/app')
 ]);
 const icon=fs.readFileSync('apps/desktop/renderer/branding/pocket-logo.png').toString('base64');

@@ -5,7 +5,7 @@ import type {DocumentSource} from './documents.ts';
 import type {ProjectReportInput,SpreadsheetInspection} from './reports.ts';
 import type {ProjectDocumentMap} from './project-links.ts';
 export const ASSISTANTS = ['General assistant','Administrative assistant','Document analyst','Data analyst','Procedure assistant','Conciliation assistant','Writing assistant','Custom assistant'] as const;
-export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; documentRead?:DocumentReadReport; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[]; projectFileIds?:string[] }
+export interface ChatMessage { id:string; role:'user'|'assistant'|'tool'; text:string; createdAt:string; formReview?:FormReview; engine?:string; modelId?:string; replaces?:string; sources?:DocumentSource[]; documentWarnings?:string[]; documentRead?:DocumentReadReport; policyRefusal?:true; policyRefusalSource?:'local-policy'|'model'|'model-decline'; workflowId?:string; webSources?:DocumentSource[]; webWarnings?:string[]; projectFileIds?:string[] }
 export interface ProjectFile { reviewId?:string;reviewRevision?:number; id:string; name:string; relativePath:string; bytes:number; importedAt:string }
 export interface TrashedProjectFile {file:ProjectFile;kind:'document'|'generated';deletedAt:string;attachmentIds:string[];purging?:boolean}
 export type StoragePreview={kind:'text';text:string;editable:boolean;truncated:boolean;sha256:string}|{kind:'image';dataUrl:string}|{kind:'unavailable';reason:string};

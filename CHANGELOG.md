@@ -1,5 +1,13 @@
 # Changes / Modifications
 
+## 0.5.18 — NEURO Alive
+
+- Pocket NEURO rebrand, approved Baby NEURO animated beside the latest assistant reply, red visor for explicit refusals and local policy decisions.
+- Click to wave, double-click to jump, Quiet/Friendly/Playful settings, sleep and wake, optional local sound cues with volume/test/mute. Real task events take priority; no fake progress or microphone. Offline by default.
+- Preserve profile/project/model data, recovery/update trust, existing portable layout, application IDs and features. Only application-only Personal browser development packages; no new runtime dependencies.
+- Windows authenticated disposable API and build verified. Physical USB, speaker/live GUI and native macOS execution remain unverified. The approved runtime artwork is distributed with owner authorisation; raw model and editable files stay local.
+
+
 ## 0.5.16 - Protected profile reset
 
 - Reset only the unlocked active Personal profile from Settings > Storage. Explicit RESET confirmation and encrypted recovery archive (default) or permanent removal of current managed profile data.

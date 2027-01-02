@@ -192,3 +192,19 @@ html[data-theme=light] .document-read-card .embedding-outcome.fallback,html[data
 
 /* Profile reset is visible even when the current profile has no projects. */
 .profile-reset-panel{margin-top:20px;display:flex;flex-direction:column;gap:14px;border-color:rgba(251,146,153,.28)}.profile-reset-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.profile-reset-heading>div{flex:1;min-width:180px}.profile-reset-heading h2{font-size:17px;margin:0 0 8px}.profile-reset-heading p{font-size:13px;line-height:1.5;margin:0;color:var(--muted)}.profile-reset-panel .storage-confirm{border-color:rgba(251,146,153,.55)}.profile-reset-checkbox{display:flex;align-items:center;gap:10px;font-size:13px}.profile-reset-checkbox input{width:auto;flex:none;accent-color:var(--accent)}.profile-reset-panel #profile-reset-confirmation{max-width:220px}.profile-reset-panel .storage-notice code{overflow-wrap:anywhere}
+/* Pocket NEURO colour system. Keep semantic warnings/successes and light mode. */
+html:not([data-theme=light]){--panel:#171e29ed;--sidebar:#121820f5;--line:#394857;--text:#eaf2fa;--muted:#a4b4c4;--accent:#37c9f7;color:var(--text);background:#10151b}
+html[data-theme=light]{--panel:#ffffffeb;--sidebar:#ebf2f5;--line:#a1b9c9;--text:#1d3447;--muted:#465d6f;--accent:#0877a5}
+.chat-shell{background:radial-gradient(ellipse at 79% 8%,#12467955,transparent 58%),radial-gradient(ellipse at 49% 96%,#0c4b5933,transparent 45%),#10151b}
+html[data-theme=light] .chat-shell{background:radial-gradient(ellipse at 83% 0,#b3e9ff89,transparent 50%),#edf3f7}
+html:not([data-theme=light]) .app{background:radial-gradient(ellipse at 82% 0,#12467955,transparent 60%),#10151b}
+.primary,.new-chat,.send-button,.stepbar .current span,.stepbar .done span{background:linear-gradient(135deg,#0873b6,#075b8d);color:#fff}
+.primary:hover,.new-chat:hover,.send-button:hover{background:#0b83b1}
+.composer:focus-within{border-color:var(--accent)}
+.settings-tabs button.selected,.history-item.selected{background:#1677a629;border-color:var(--accent)}
+.chat-brand small,.brand small{letter-spacing:1.5px;color:var(--muted)}
+.chat-brand b{font-size:15px;letter-spacing:-.42px}
+.chat-brand .logo,.logo,.welcome-mark{filter:none}
+.shutdown-view{background:radial-gradient(ellipse at top,#12467955,transparent 60%),#10151b}
+html[data-theme=light] .shutdown-view{background:#eef5f8}
+.pocky-settings{margin-top:16px}

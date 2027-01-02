@@ -96,7 +96,7 @@ internal static class PocketLauncher {
                 } finally { CloseHandle(job); }
             }
         } catch (Exception ex) {
-            MessageBox.Show(ex.Message, "Looping AI Pocket — startup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "Pocket NEURO — startup", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

@@ -1,8 +1,10 @@
-# Looping AI Pocket — Personal Edition 0.5.16 development source
+# Pocket NEURO — Personal Edition 0.5.18 development source
 
 A portable, privacy-focused local AI workspace for personal use. The Windows Personal browser runtime is the validated development baseline. This repository contains Apache-2.0 source code; portable runtimes, model weights and private workspaces are obtained or provisioned separately.
 
 ## English
+
+**0.5.18 — NEURO Alive:** Local companion gestures, Quiet/Friendly/Playful personalities, opt-in robotic sound cues, volume and processing mute. Offline by default. The 0.5.17 rebrand and red refusal animation are included. Use the three signed application-only browser update packages with existing compatible Personal USB workspaces (Windows x64, macOS Intel and Apple Silicon). Native macOS, real speaker output and physical USB activation have not been verified. The rendered NEURO artwork is included under the owner's scoped authorisation; editable 3D source and raw provider assets remain private.
 
 **0.5.16 development source update:** Settings > Storage can reset the authenticated active profile while retaining installed chat and embedding models, password, preferences and other profiles. Choose an encrypted recovery archive or permanent deletion of current managed data; type RESET to confirm. Shared exports and prior archives are untouched. Physical USB reset and native macOS validation remain pending.
 
@@ -27,6 +29,8 @@ A portable, privacy-focused local AI workspace for personal use. The Windows Per
 Read the [bilingual quick start](docs/user/QUICK_START_EN_FR.md), [full English/French guide](docs/user/USER_GUIDE_EN_FR.md) and [Mac testing instructions](docs/START_HERE_MAC.md). The guide describes a prepared Personal USB workspace; cloning the source alone does not create that workspace.
 
 ## Français
+
+**0.5.18 — NEURO Alive :** gestes interactifs, personnalité, sons locaux facultatifs et volume. Mise à jour de développement pour les clés USB Personal compatibles. La validation macOS native, audio réel et activation USB physique reste à effectuer.
 
 **Mise à jour 0.5.16 :** Paramètres > Stockage permet de réinitialiser le profil actif sans supprimer les modèles IA et d'embeddings, le mot de passe, les préférences ni les autres profils. Choisir une archive chiffrée ou une suppression définitive des données gérées du profil, puis saisir RESET. Les exports et anciennes archives restent inchangés.
 

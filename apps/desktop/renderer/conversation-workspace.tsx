@@ -1,3 +1,4 @@
+import {neuroStreamingText,savedNeuroRefusal,savedNeuroRefusalSource} from '../../../packages/contracts/neuro-persona.ts';
 import {PROJECT_MEMORY_LIMIT,VERSION_COMPARE_EXTENSIONS} from '../../../packages/contracts/document-comparison';
 import {CHAT_DOCUMENT_EXTENSIONS} from '../../../packages/contracts/documents';
 import {VersionComparisonDialog} from './version-comparison';
@@ -22,6 +23,11 @@ import type {ProjectDocumentMap} from '../../../packages/contracts/project-links
 import {FileGlyph,ProjectFileMap,ProjectFileOverview} from './project-file-map';
 import {ProjectStorage} from './project-storage';
 import {ProfileResetPanel} from './profile-reset-panel';
+import {NeuroWelcomeHelmet,NeuroFloatingCompanion} from './companion/pocky';
+import {companionDisplaySize} from './companion/playground';
+import type {CompanionPreferences,CompanionAlivePreferences} from '../../../packages/contracts/companion';
+import {NeuroCueTracker,type NeuroAudio} from './companion/sound';
+import type {Signal} from './companion/behavior';
 import {ProjectChatInput} from './project-chat-input';
 import {activeFileMention,insertFileMention,mentionedProjectFiles,readableProjectFile} from '../../../packages/contracts/project-file-mentions';
 
@@ -31,7 +37,7 @@ interface SettingsContent { General:React.ReactNode; 'AI Models':React.ReactNode
 const empty:ChatSnapshot={projects:[],conversations:[],assistants:[]};
 const allChats=(snapshot:ChatSnapshot)=>[...snapshot.conversations,...snapshot.projects.flatMap(p=>p.conversations)].sort((a,b)=>b.modifiedAt.localeCompare(a.modifiedAt));
 
-export function ConversationWorkspace({status,language,settings,save,eject,closing,appError}:{status:Status;language:Language;settings:SettingsContent;save:()=>void;eject:()=>void;closing:boolean;appError?:string}){
+export function ConversationWorkspace({companion,companionAlive,neuroAudio,onCompanionMove,status,language,settings,save,eject,closing,appError}:{companion:CompanionPreferences;companionAlive:CompanionAlivePreferences;neuroAudio:NeuroAudio;onCompanionMove:(x:number,y:number)=>void;status:Status;language:Language;settings:SettingsContent;save:()=>void;eject:()=>void;closing:boolean;appError?:string}){
   const t=(text:string)=>translate(language,text);
   const locked=status.deploymentProfile==='institutional';
   const [data,setData]=useState<ChatSnapshot>(empty);
@@ -350,12 +356,23 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
 
   const renderChatRow=(c:Conversation)=><div key={c.id} className="history-row"><button className={'history-item'+(active===c.id?' selected':'')} disabled={sending||working} onClick={()=>selectChat(c.id)}><span>◌</span><span>{['New chat','Form Analyser','AI Form Checker'].includes(c.title)?t(c.title):c.title}</span></button><button className="chat-delete" aria-label={t('Delete conversation')+' '+c.title} title={t('Delete conversation')} disabled={locked||working||sending||engineLoading} onClick={()=>void deleteChat(c.id)}><span className="trash-icon" aria-hidden="true"/></button></div>;
 
-  const botName='Looping AI';
-  const botMark=botName;
+  const botName='Pocket NEURO';
+  const botMark='NEURO';
   const greeting=!chat?.messages.length&&!sending&&!activity;
+  const showCompanion=!locked&&status.protectedStorage&&companion.enabled&&!category;
+  const liveReply=activity?neuroStreamingText(engine?.response??''):'';
+  const showReplyCompanion=showCompanion&&!greeting&&(visibleMessages.some(message=>message.role==='assistant')||!!liveReply);
+  const neuroSignal:Signal={state:engine?.state,generation:engine?.generation,activity:engine?.companion,documentPhase:readProgress?.phase,policyRefusalId:!sending&&lastTurn&&savedNeuroRefusal(lastTurn,!!chat?.formCheck)?lastTurn.id:undefined};
+  const cueTracker=useRef(new NeuroCueTracker());
+  useEffect(()=>{
+    if(!engine)return;
+    const cue=cueTracker.current.update(neuroSignal);
+    neuroAudio.setProcessing(cueTracker.current.busy());
+    if(cue&&showCompanion&&!closing&&!dialog&&!dragging)neuroAudio.play(cue,['complete','refused','error','cancelled'].includes(cue));
+  },[engine,readProgress?.phase,showCompanion,closing,dialog,dragging,neuroAudio]);
   return <div className={'chat-shell'+(collapsed?' sidebar-collapsed':'')}>
     <aside className="chat-sidebar">
-      <div className="chat-brand"><div className="logo" aria-hidden="true"/>{!collapsed&&<div><b>Looping AI</b><small>POCKET</small></div>}<button className="icon-button collapse" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'›':'‹'}</button></div>
+      <div className="chat-brand"><div className="logo" aria-hidden="true"/>{!collapsed&&<div><b>Pocket NEURO</b><small>LOOPING CORPS</small></div>}<button className="icon-button collapse" aria-label={t(collapsed?'Expand sidebar':'Collapse sidebar')} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'›':'‹'}</button></div>
       <div className="chat-sidebar-actions">
         {!locked&&<><button className="side-action" disabled={working||sending} onClick={()=>void openFolder()}>{t('Open existing folder')}</button><button className="side-action" disabled={working||sending} onClick={addFiles}>{t('Add files')}</button></>}
         <button className="new-chat" aria-label={t('New conversation')} disabled={locked||working||sending} onClick={()=>void newChat()}><span>＋</span>{!collapsed&&t('New conversation')}</button>
@@ -375,18 +392,18 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
         {category==='Storage'&&!locked&&status.protectedStorage&&status.personalProfile&&<ProfileResetPanel key={status.personalProfile.id} profile={status.personalProfile} language={language} busy={working||sending||engineLoading||closing} onReset={resetProfile}/>}
         {(category==='General'||category==='Advanced hardware settings'||category==='Privacy and Security')&&<button className="primary" onClick={save}>{t('Save preferences')}</button>}
       </div></div>:
-      <div className="chat-body"><div className="conversation-column">
-        <div className="messages" ref={messagesRef}>
-          {greeting?<div className="chat-welcome"><div className="welcome-mark" aria-hidden="true"/><h1>{t('What would you like to work on?')}</h1><p>{t('Create a project, add documents and ask Looping AI a question.')}</p><div className="starter-actions"><button disabled={locked||working} onClick={openCreate}><span>▱</span><b>{t('Create a project')}</b><small>{t('Organise documents in a portable folder')}</small></button><button disabled={locked||working} onClick={addFiles}><span>＋</span><b>{t('Add documents')}</b><small>{t('PDF, Word, Excel and structured text')}</small></button></div><small className="capability-note">{t('Attach documents and inspect their text or ask the local model a question.')}</small></div>:
-          <div className="message-list">{visibleMessages.map(m=>m.role==='tool'&&m.formReview?<FormReviewCard key={m.id} review={m.formReview} language={language} working={working} onSave={text=>void saveReview(m.id,text)}/>:<article key={m.id} className={'message '+m.role}><div className="message-label">{m.role==='user'?t('You'):m.role==='assistant'?botMark:t('Local tools')}{m.workflowId&&<small> · {t('Workflow result')}</small>}</div>{m.role==='assistant'?<><SafeMarkdown text={m.text}/><div className="response-actions"><button type="button" className="secondary" onClick={()=>void copyResponse(m.text)}>{t('Copy response')}</button>{project&&m.engine&&!m.workflowId&&<><button type="button" className="secondary" disabled={sending||working} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word draft')}</button><button type="button" className="secondary" disabled={sending||working} onClick={()=>chooseReport(data,chat!.id,m.id)}>{t('PDF / Excel report')}</button></>}{m.id===lastTurn?.id&&!m.workflowId&&<button type="button" className="secondary" disabled={!canRespond||sending||working} onClick={()=>void retry('regenerate')}>{t('Regenerate response')}</button>}</div></>:<div>{t(m.text)}{m.role==='tool'&&!!m.sources?.length&&project&&!m.workflowId&&<><button type="button" className="secondary" disabled={working||sending} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word source report')}</button><button type="button" className="secondary" disabled={working||sending} onClick={()=>chooseReport(data,chat!.id,m.id)}>{t('PDF / Excel report')}</button></>}</div>}{m.role==='user'&&project&&status.protectedStorage&&<button type="button" className="secondary" disabled={working||sending||engineLoading||[project.memory??'',m.text].filter(Boolean).join('\n').length>PROJECT_MEMORY_LIMIT} onClick={()=>rememberMessage(m.text)}>{t('Remember in project')}</button>}<DocumentSources message={m} language={language}/></article>)}
+      <div className="chat-body"><div className={'conversation-column'+(showCompanion&&greeting?' neuro-welcome':showReplyCompanion?' neuro-chat':'')} style={showCompanion?{'--neuro-size':`${companionDisplaySize(companion.size)}px`} as React.CSSProperties:undefined}>
+        <div className="neuro-message-space"><div className="messages" ref={messagesRef}>
+          {greeting?<div className="chat-welcome">{showCompanion?<NeuroWelcomeHelmet/>:<div className="welcome-mark" aria-hidden="true"/>}<h1>{t('What would you like to work on?')}</h1><p>{t('Create a project, add documents and ask NEURO a question.')}</p><div className="starter-actions"><button disabled={locked||working} onClick={openCreate}><span>▱</span><b>{t('Create a project')}</b><small>{t('Organise documents in a portable folder')}</small></button><button disabled={locked||working} onClick={addFiles}><span>＋</span><b>{t('Add documents')}</b><small>{t('PDF, Word, Excel and structured text')}</small></button></div><small className="capability-note">{t('Attach documents and inspect their text or ask the local model a question.')}</small></div>:
+          <div className="message-list">{visibleMessages.map(m=>m.role==='tool'&&m.formReview?<FormReviewCard key={m.id} review={m.formReview} language={language} working={working} onSave={text=>void saveReview(m.id,text)}/>:<article key={m.id} className={'message '+m.role}><div className="message-label">{m.role==='user'?t('You'):m.role==='assistant'?botMark:t('Local tools')}{m.workflowId&&<small> · {t('Workflow result')}</small>}</div>{m.role==='assistant'?<><SafeMarkdown text={m.text}/>{savedNeuroRefusal(m,!!chat?.formCheck)&&<p className="neuro-refusal-label" role="status">{t(m.policyRefusalSource==='local-policy'?'Blocked by local safety policy':savedNeuroRefusalSource(m,!!chat?.formCheck)==='model-decline'?'Model declined without stating a reason':'Request declined by NEURO')}</p>}<div className="response-actions"><button type="button" className="secondary" onClick={()=>void copyResponse(m.text)}>{t('Copy response')}</button>{project&&m.engine&&!m.workflowId&&<><button type="button" className="secondary" disabled={sending||working} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word draft')}</button><button type="button" className="secondary" disabled={sending||working} onClick={()=>chooseReport(data,chat!.id,m.id)}>{t('PDF / Excel report')}</button></>}{m.id===lastTurn?.id&&!m.workflowId&&<button type="button" className="secondary" disabled={!canRespond||sending||working} onClick={()=>void retry('regenerate')}>{t('Regenerate response')}</button>}</div></>:<div>{t(m.text)}{m.role==='tool'&&!!m.sources?.length&&project&&!m.workflowId&&<><button type="button" className="secondary" disabled={working||sending} onClick={()=>void saveWordDraft(m.id)}>{t('Save Word source report')}</button><button type="button" className="secondary" disabled={working||sending} onClick={()=>chooseReport(data,chat!.id,m.id)}>{t('PDF / Excel report')}</button></>}</div>}{m.role==='user'&&project&&status.protectedStorage&&<button type="button" className="secondary" disabled={working||sending||engineLoading||[project.memory??'',m.text].filter(Boolean).join('\n').length>PROJECT_MEMORY_LIMIT} onClick={()=>rememberMessage(m.text)}>{t('Remember in project')}</button>}<DocumentSources message={m} language={language}/></article>)}
             {sending&&submitted&&!chat?.messages.some(message=>message.text===submitted&&message.role==='user')&&<article className="message user"><div className="message-label">{t('You')}</div>{submitted}</article>}
             {sending&&readProgress&&<DocumentReadCard report={readProgress} language={language} live/>}
             {sending&&hasChatDocuments&&!readProgress&&!activity&&<section className="document-read-card live" role="status"><strong>{language==="fr"?"Préparation des documents…":"Preparing documents…"}</strong><progress aria-label={language==="fr"?"Préparation":"Preparing documents"}/></section>}
-            {activity&&engine?.response&&<article className="message assistant"><div className="message-label">{botMark}</div><SafeMarkdown text={engine.response}/></article>}
+            {liveReply&&<article className="message assistant"><div className="message-label">{botMark}</div><SafeMarkdown text={liveReply}/></article>}
             {activity&&<p className="activity">{t('streaming')}</p>}
             {(notice||(!sending&&lastTurn?.role==='user'&&!lastTurn.workflowId))&&<p className="notice" role="status">{notice||t('Request saved. Awaiting a verified AI response.')}</p>}{!sending&&lastTurn?.role==='user'&&!lastTurn.workflowId&&<button className="secondary" disabled={!canRespond||working} onClick={()=>void retry('retry')}>{t('Retry request')}</button>}<div ref={end}/>
           </div>}
-        </div>
+        </div>{showReplyCompanion&&<NeuroFloatingCompanion config={companion} alive={companionAlive} chirp={()=>neuroAudio.play('hello')} signal={neuroSignal} language={language} onMove={onCompanionMove} suspended={!!dialog||dragging||closing}/>}</div>
         {workflowOpen&&chat&&project&&<WorkflowPanel key={chat.id} conversationId={chat.id} language={language} disabled={locked||working||sending||engineLoading} modelReady={canRespond} initialInstruction={prompt} onBusy={setWorking} onError={setError} onRefresh={async()=>setData(await api.list())}/>}
         <div className="composer-wrap">{dragging&&<div className="drop-indicator">{t('Drop files to copy into your project')}</div>}
           {!locked&&<div className="chat-model-select">{usableModels.length?<><label htmlFor="chat-model">{t('Local AI model')}</label><select id="chat-model" disabled={working||sending||engineLoading} value={project?project.modelId??'':usableModels.find(item=>item.model?.relativePath===modelHub?.selected)?.id??''} onChange={async event=>{if(project){void run(()=>api.projectSettings(project.id,project.instructions,event.target.value||null));return;}if(!event.target.value)return;setWorking(true);try{setModelHub(await window.pocket.modelHub.select(event.target.value));}catch(cause){setError(String(cause));}finally{setWorking(false);}}}><option value="">{t(project?'Use default model':'Select a model')}</option>{project?.modelId&&!usableModels.some(item=>item.model?.relativePath===project.modelId)&&<option value={project.modelId}>{t('Model unavailable')}</option>}{usableModels.map(item=><option key={item.id} value={project?item.model?.relativePath??item.id:item.id} disabled={!item.model||item.files.length>1||(/^[a-f0-9]{32}$/.test(item.id)&&!!item.blocked)}>{item.name}</option>)}</select>{!canRespond&&<small>{t(engine?.recommendedEngine?'Load a local model to start chatting.':'No permitted local inference engine is available.')}</small>}
@@ -427,5 +444,6 @@ export function ConversationWorkspace({status,language,settings,save,eject,closi
 <button className="secondary" disabled={working||!preview.id} onClick={()=>void startReview(preview.id)}>{language==='fr'?'Créer un brouillon modifiable':'Edit as new draft'}</button><pre className="generated-preview">{preview.text}</pre></>:null}
       {error&&<div className="chat-alert" role="alert">{error}</div>}
     </section></div>}
+
   </div>;
 }

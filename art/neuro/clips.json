@@ -1,0 +1,119 @@
+{
+  "clips": {
+    "idle": {
+      "frames": 12,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": false
+    },
+    "walking": {
+      "frames": 14,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": false
+    },
+    "idle_look": {
+      "frames": 12,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": false
+    },
+    "wake_up": {
+      "frames": 12,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": true
+    },
+    "listening": {
+      "frames": 12,
+      "fps": 5,
+      "bakedProps": false,
+      "oneShot": false
+    },
+    "thinking": {
+      "frames": 12,
+      "fps": 4,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "reading": {
+      "frames": 12,
+      "fps": 4,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "folder": {
+      "frames": 12,
+      "fps": 5,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "searching": {
+      "frames": 12,
+      "fps": 4,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "embedding": {
+      "frames": 12,
+      "fps": 5,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "summarising": {
+      "frames": 12,
+      "fps": 4,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "working": {
+      "frames": 12,
+      "fps": 6,
+      "bakedProps": true,
+      "oneShot": false
+    },
+    "success": {
+      "frames": 14,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": true
+    },
+    "cancelled": {
+      "frames": 8,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": true
+    },
+    "error": {
+      "frames": 10,
+      "fps": 6,
+      "bakedProps": true,
+      "oneShot": true
+    },
+    "turn": {
+      "frames": 12,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": true
+    },
+    "wave": {
+      "frames": 14,
+      "fps": 6,
+      "bakedProps": false,
+      "oneShot": true
+    },
+    "sleeping": {
+      "frames": 10,
+      "fps": 4,
+      "bakedProps": false,
+      "oneShot": false
+    },
+    "refusal": {
+      "frames": 4,
+      "fps": 4,
+      "bakedProps": false,
+      "oneShot": true
+    }
+  },
+  "version": 1
+}

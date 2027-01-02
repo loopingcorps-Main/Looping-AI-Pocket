@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "modelVersion": "test01-animated-blender-v4-red-visor",
+  "provider": "Tripo Studio MCP",
+  "providerModelVersion": "v3.1-20260211",
+  "sourceReferences": [
+    {
+      "path": "references/Image ChatGPT 2 janv. 2027, 00_30_12.png",
+      "bytes": 1713467,
+      "sha256": "4aade948267eb25d4a121965a44c42fca95d660bfa86beb4c7c0ef38519a3068"
+    }
+  ],
+  "licence": {
+    "status": "owner-confirmed-redistribution-2027-01-02",
+    "details": "licence-information.md",
+    "scope": "runtime personal development application only",
+    "commercialReleaseAllowed": false
+  },
+  "production": {
+    "sprites": [
+      {
+        "path": "clips/idle.png",
+        "bytes": 190144,
+        "sha256": "435d115cd4a9fa882b2b04e2b5ac5443af191e93d68c70d27ba8563dc7852711"
+      },
+      {
+        "path": "clips/walking.png",
+        "bytes": 390380,
+        "sha256": "1526a03cd919a9bd1762add43a422b1ac966b99eb4ab537bdd313dbe9b28f6a4"
+      },
+      {
+        "path": "clips/idle_look.png",
+        "bytes": 212237,
+        "sha256": "ded1228a2938bbabde9adadf0edf5b322d94b4dd5474fb9152bb9d143670109e"
+      },
+      {
+        "path": "clips/wake_up.png",
+        "bytes": 292362,
+        "sha256": "6c2b09b739306aab134fbee35a94716c38049c6f6ff8e4932021c703af0f44fe"
+      },
+      {
+        "path": "clips/listening.png",
+        "bytes": 206885,
+        "sha256": "751a434ef62f0df2086be85c263d6de187d093a0b42804461e00ff925ac9944a"
+      },
+      {
+        "path": "clips/thinking.png",
+        "bytes": 201456,
+        "sha256": "cd8dcaf282555fb47d002c0d5cb8bbf9b32607405e220376943f67d67ba0e274"
+      },
+      {
+        "path": "clips/reading.png",
+        "bytes": 221163,
+        "sha256": "5ad0dc943e2019fc3887cdbbc0f76e33aae8d3d3414d9ea3adfba799f0b5ebc5"
+      },
+      {
+        "path": "clips/folder.png",
+        "bytes": 243087,
+        "sha256": "2862b4a298c05c9fb66f07765be8fe0819ed5607ce8ad5c0db5e2485e621f079"
+      },
+      {
+        "path": "clips/searching.png",
+        "bytes": 247855,
+        "sha256": "cc463d09079bbbafe0cf91d3589058c028e09028abea8e49b4888344a4f0fd02"
+      },
+      {
+        "path": "clips/embedding.png",
+        "bytes": 225638,
+        "sha256": "13921984452feaf6dc43d29d684b3a0c848dc9ba4d5969d6fd6ac92f5af55cde"
+      },
+      {
+        "path": "clips/summarising.png",
+        "bytes": 225923,
+        "sha256": "da8852d1063cec18d0913ad54ff7165c0239101791bc9e26d407d13441406e05"
+      },
+      {
+        "path": "clips/working.png",
+        "bytes": 226181,
+        "sha256": "5500b2863cb70346e3586eb3a0a04745faa427d1c68ea9fb1ca0213b2311090d"
+      },
+      {
+        "path": "clips/success.png",
+        "bytes": 232782,
+        "sha256": "dec2fbbade6bd8bbdb89ee82901ea31b8e20e6847111f673382da352a0d2a99a"
+      },
+      {
+        "path": "clips/cancelled.png",
+        "bytes": 195104,
+        "sha256": "10cd9d9e8dd2dd4033a30b77ea4a5cc1377900879221506b3ff038054f6fc17c"
+      },
+      {
+        "path": "clips/error.png",
+        "bytes": 170997,
+        "sha256": "7c9515c6f7aa3d0caacd1dc82665b9904f1ac930286d199da3b3addeda62d2fe"
+      },
+      {
+        "path": "clips/turn.png",
+        "bytes": 348649,
+        "sha256": "d5da08f44e768dbaaec8a254d88163725d24600478bfbd577176601c033c2d54"
+      },
+      {
+        "path": "clips/wave.png",
+        "bytes": 329385,
+        "sha256": "84b3d2da731bfc8ea93d4c2ae8bf5011b3203b1cb2a7fc43f3c6ea875f4d96fc"
+      },
+      {
+        "path": "clips/sleeping.png",
+        "bytes": 150264,
+        "sha256": "351772781a5f7e139213f3b0f62f10dc3be9aa4447c39266b4aa67212da715cb"
+      },
+      {
+        "path": "clips/refusal.png",
+        "bytes": 104940,
+        "sha256": "5dbb9572c8f4a884c1e28dab19f059e51570bfc2f229f891eb9964f270808ac8"
+      }
+    ],
+    "frameSize": 240,
+    "totalFrames": 218,
+    "maximumDecodedRGBABytes": 50227200
+  }
+}

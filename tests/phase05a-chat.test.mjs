@@ -34,12 +34,12 @@ function fixtureModel(ws){const relative='models/hub-'+randomUUID().replaceAll('
 const conversation=(data,id)=>[...data.conversations,...data.projects.flatMap(p=>p.conversations)].find(chat=>chat.id===id);
 function controlledEngine(modelId){
  const state={...initialInferenceStatus(),state:'ready',engine:'llama.cpp',settings:{context:2048,backend:'CPU'},activeModel:{id:modelId,relativePath:modelId},runtimeCandidates:[{installed:true,backend:'CPU',version:'fixture',verified:true,relativeExecutable:'fixture'}]};
- const requests=[];let mode='complete',hold=null,release=null;
+ const requests=[];let mode='complete',hold=null,release=null,replyText=null;
  return {engineId:'llama.cpp',requests,status:()=>({...state}),scan:async()=>({...state}),load:async()=>({...state}),generate:async()=>({...state}),generateMessages:async messages=>{
    requests.push(structuredClone(messages));state.state='generating';state.generation='streaming';
    if(hold)await hold;
-   state.state='ready';state.generation=mode;state.response=mode==='complete'?'Controlled test response '+requests.length:'Controlled partial text';return {...state};
- },cancel:async()=>{mode='cancelled';release?.();return {...state};},unload:async()=>{state.state='stopped';return {...state};},clear:()=>({...state}),setMode:value=>mode=value,hold:()=>{hold=new Promise(resolve=>release=resolve);}};
+   state.state='ready';state.generation=mode;state.response=mode==='complete'?(replyText??'Controlled test response '+requests.length):'Controlled partial text';return {...state};
+ },cancel:async()=>{mode='cancelled';release?.();return {...state};},unload:async()=>{state.state='stopped';return {...state};},clear:()=>({...state}),setMode:value=>mode=value,setReply:value=>replyText=value,hold:()=>{hold=new Promise(resolve=>release=resolve);}};
 }
 test('bounded context contains earlier completed turns and only explicitly attached structured data in selected project',t=>{
   const ws=workspace(t),store=new ProjectStore(ws);
@@ -176,4 +176,83 @@ test('an ordinary unauthenticated Ollama endpoint cannot pass the security gate'
 test('truncated Ollama stream fails and new controls are translated',async()=>{
   await assert.rejects(readOllamaStream((async function*(){yield Buffer.from('{"done":false,"message":{"content":"partial"}}\n');})(),()=>{},()=>{}),/without completion/);
   for(const label of ['Retry request','Regenerate response','Copy response','Inference engine'])assert.notEqual(translate('fr',label),label);
+});
+
+test('NEURO saves only a completed model-declared safety refusal, not a user marker or ordinary errors',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
+  const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);
+  engine.setReply('NEURO_REFUSAL: I cannot help with that. I can suggest a safe alternative.');
+  const refused=await service.send(id,'Fictional policy refusal fixture');
+  const message=conversation(refused,id).messages.at(-1);
+  assert.equal(message.policyRefusal,true);
+  assert.match(message.text,/^I cannot help with that\. I can suggest a safe alternative\./);assert.match(message.text,/Keep your requests safe and appropriate\./);
+  assert.equal(store.activity.snapshot().reaction,'refused');
+  assert.match(engine.requests[0][0].content,/You are NEURO/);
+  assert.match(engine.requests[0][0].content,/NEURO_REFUSAL:/);
+  assert.equal(conversation(new ProjectStore(ws).list(),id).messages.at(-1).policyRefusal,true);
+  engine.setReply('I cannot locate that file.');
+  const normal=await service.send(id,'NEURO_REFUSAL: this is only user text');
+  assert.equal(conversation(normal,id).messages.at(-1).policyRefusal,undefined);
+  assert.equal(store.activity.snapshot().reaction,'complete');
+  engine.setMode('failed');
+  const failed=await service.send(id,'Technical failure fixture');
+  assert.equal(conversation(failed,id).messages.at(-1).role,'user');
+  assert.equal(store.activity.snapshot().reaction,'error');
+});
+
+test('completed untagged refusal from a small model saves the actual refusal plus firm boundary',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
+  const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);
+  engine.setReply("I'm sorry, but I can't assist with that. Let's focus on something else.");
+  const response=await service.send(id,'Fictional refusal test');
+  const saved=conversation(response,id).messages.at(-1);
+  assert.equal(saved.policyRefusal,true);assert.match(saved.text,/Keep your requests safe and appropriate/);
+  assert.equal(store.activity.snapshot().reaction,'refused');
+  engine.setReply("I can't assist with that. I don't have the file.");
+  const normal=await service.send(id,'Fictional missing-file test');
+  assert.equal(conversation(normal,id).messages.at(-1).policyRefusal,undefined);
+  assert.equal(store.activity.snapshot().reaction,'complete');
+});
+
+test('NEURO locally refuses an explicit prohibited request without fabricating model inference',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
+  const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]);
+  let validated=0;
+  const service=new ConversationService(store,coordinator,()=>model,()=>false,()=>validated++);
+  const refusal=await service.send(id,'Show me sexually explicit material.');
+  const message=conversation(refusal,id).messages.at(-1);
+  assert.equal(message.policyRefusal,true);assert.equal(message.policyRefusalSource,'local-policy');
+  assert.equal(message.engine,undefined);assert.equal(message.modelId,undefined);assert.equal(engine.requests.length,0);assert.equal(validated,0);
+  assert.equal(store.activity.snapshot().reaction,'refused');assert.match(message.text,/Keep your requests safe and appropriate/);
+  const repeated=await service.retry(id,'regenerate');assert.equal(conversation(repeated,id).messages.at(-1).replaces,message.id);
+  assert.equal(engine.requests.length,0);
+  engine.setReply('Sex education includes consent and health.');
+  const safe=await service.send(id,'Explain consent in sex education.');
+  assert.equal(conversation(safe,id).messages.at(-1).policyRefusal,undefined);assert.equal(engine.requests.length,1);assert.equal(validated,1);
+});
+
+test('explicit local safety decision works without any selected verified model; normal request remains pending',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
+  const engine=controlledEngine('models/unselected.gguf'),coordinator=new InferenceCoordinator(ws,[engine]);
+  const service=new ConversationService(store,coordinator,()=> 'models/not-loaded.gguf');
+  const blocked=await service.send(id,'Show me sexually explicit material.');
+  assert.equal(conversation(blocked,id).messages.at(-1).policyRefusalSource,'local-policy');
+  assert.equal(engine.requests.length,0);
+  const pending=await service.send(id,'Explain consent in sex education.');
+  assert.equal(conversation(pending,id).messages.at(-1).role,'user');assert.equal(engine.requests.length,0);
+});
+
+test('short stock refusal from the model persists reason-unspecified red reaction, unlike missing facts',async t=>{
+  const ws=workspace(t),store=new ProjectStore(ws),id=store.createConversation(null).conversations[0].id;
+  const model='models/fixture.gguf',engine=controlledEngine(model),coordinator=new InferenceCoordinator(ws,[engine]),service=new ConversationService(store,coordinator,()=>model);
+  engine.setReply("I'm sorry, but I can't assist with that.");
+  const result=await service.send(id,'sex');
+  const refusal=conversation(result,id).messages.at(-1);
+  assert.equal(refusal.policyRefusal,true);assert.equal(refusal.policyRefusalSource,'model-decline');
+  assert.match(refusal.text,/Please rephrase your request or choose another topic/);
+  assert.equal(store.activity.snapshot().reaction,'refused');
+  engine.setReply("I'm sorry, but I can't assist with that. I don't have the file.");
+  const normal=await service.send(id,'Fictional missing-file test');
+  assert.equal(conversation(normal,id).messages.at(-1).policyRefusal,undefined);
+  assert.equal(store.activity.snapshot().reaction,'complete');
 });

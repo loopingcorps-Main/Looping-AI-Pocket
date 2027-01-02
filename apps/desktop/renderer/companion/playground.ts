@@ -74,3 +74,31 @@ export function perches(f:Field){
   return points;
 }
 
+
+// The reserved in-flow stage contains no message or composer controls. Local
+// coordinates stay inside its actual measured bounds, including short windows.
+// Preserve the saved 52–152 size range understood by older app versions; the
+// new chat stage draws at twice the logical size, constrained to the viewport.
+export function companionDisplaySize(logical:number){return logical*2;}
+export function companionStage(w:number,h:number,asked:number):Field{
+  const width=Math.max(0,Math.floor(w)),height=Math.max(0,Math.floor(h));
+  return {w:width,h:height,size:Math.max(0,Math.min(asked,width-8,height-8)),avoid:[],ledges:[]};
+}
+export function stageCentre(f:Field):Position|null{
+  return f.size>=44?fit({x:(f.w-f.size)/2,y:(f.h-f.size)/2},f):null;
+}
+
+// Only the visible newest assistant reply may anchor the actor. Both the
+// preferred position and the reserve are to its left; never park elsewhere.
+export function latestCompanionPosition(f:Field,target:Rect|null,rail:Rect):Position|null{
+  if(!target||f.size<44||!inside({x:0,y:0},f))return null;
+  const gap=12;
+  const top=Math.max(0,target.y),bottom=Math.min(f.h,target.y+target.h);
+  if(bottom<=top||target.x<=0||target.x>=f.w)return null;
+  const y=clamp((top+bottom-f.size)/2,f.h-f.size);
+  const candidates=[{x:target.x-f.size-gap,y},{x:rail.x+(rail.w-f.size)/2,y}];
+  for(const p of candidates){
+    if(p.x+f.size<=target.x-gap&&p.y<bottom&&p.y+f.size>top&&safe(p,f))return p;
+  }
+  return null;
+}

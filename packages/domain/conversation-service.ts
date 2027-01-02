@@ -1,3 +1,4 @@
+import {parseNeuroReply,firmNeuroRefusal,bareNeuroDecline,localNeuroPolicy,localNeuroRefusal} from '../contracts/neuro-persona.ts';
 import {planOverview,overviewSynthesis,type OverviewDigest} from './document-summary.ts';
 import type {DocumentReadProgress,DocumentReadReport} from '../contracts/document-progress.ts';
 import type {ChatSnapshot} from '../contracts/projects.ts';
@@ -41,6 +42,7 @@ export class ConversationService {
       workflow?.signal.throwIfAborted();
       if(workflow&&!this.available(conversationId))throw new Error('Load a verified local model before running this workflow');
       this.projects.addMessage(conversationId,text,workflow?.id,scope);
+      if(!workflow){const refused=this.tryLocalPolicy(conversationId,'send');if(refused)return refused;}
       if(!this.available(conversationId))return this.projects.list();
       return await this.generate(conversationId,'send',workflow);
     }finally{this.busy=false;}
@@ -48,7 +50,17 @@ export class ConversationService {
   async retry(conversationId:unknown,mode:'retry'|'regenerate'):Promise<ChatSnapshot>{
     if(this.busy||this.closing())throw new Error('A conversation request is already active');
     this.busy=true;
-    try{return await this.generate(conversationId,mode);}finally{this.busy=false;}
+    try{const refused=this.tryLocalPolicy(conversationId,mode);return refused??await this.generate(conversationId,mode);}finally{this.busy=false;}
+  }
+  private tryLocalPolicy(conversationId:unknown,mode:'send'|'retry'|'regenerate'):ChatSnapshot|null{
+    const input=this.projects.localPolicyRequest(conversationId,mode);
+    const policy=input?localNeuroPolicy(input.prompt):null;
+    if(!input||!policy)return null;
+    const finish=this.projects.activity.begin('request');
+    try{
+      const saved=this.projects.saveLocalPolicyRefusal(conversationId,input.anchor,input.replace,localNeuroRefusal(policy));
+      finish('refused');return saved;
+    }catch(error){finish('error');throw error;}
   }
   private async generate(conversationId:unknown,mode:'send'|'retry'|'regenerate',workflow?:{id:string;documents:AttachmentAnalysis;signal:AbortSignal;translation?:boolean}):Promise<ChatSnapshot>{
     const finish=this.projects.activity.begin('request');
@@ -89,7 +101,9 @@ export class ConversationService {
           if(part.generation==="cancelled"||this.closing()){finish("cancelled");return this.projects.list();}
           if(part.generation!=="complete"||!part.response.trim()){passWarnings.push(pass.fileName+": a summary pass did not complete.");continue;}
           if(part.activeModel?.id!==state.activeModel.id||part.engine!==state.engine)throw new Error("Active engine changed during document summary");
-          const reviewed=reviewCitations(part.response,pass.sources);
+          const partReply=parseNeuroReply(part.response);
+          if(partReply.policyRefusal){passWarnings.push(pass.fileName+': the local model declined this summary pass.');continue;}
+          const reviewed=reviewCitations(partReply.text,pass.sources);
           digests.push({fileName:pass.fileName,text:reviewed.text});evidence.push(...pass.sources);
           passWarnings.push(...reviewed.warnings.map(warning=>pass.fileName+": "+warning));
           update({summaryPassesCompleted:(this.documentProgress?.summaryPassesCompleted??0)+1,filesUsed:new Set(evidence.map(source=>source.fileId)).size,excerptsUsed:evidence.length});
@@ -112,13 +126,20 @@ export class ConversationService {
     workflow?.signal.throwIfAborted();
     if(result.generation==='complete'&&result.response.trim()&&!this.closing()){
       if(result.activeModel?.id!==state.activeModel.id||result.engine!==state.engine)throw new Error('Active engine changed while generating');
+      const reply=parseNeuroReply(result.response,!workflow&&!context.formCheck&&!finalSources.length&&!this.documentProgress);
+      let documentRead:DocumentReadReport|undefined;
+      if(this.documentProgress){const {conversationId:_,phase:__,currentFile:___,...report}=this.documentProgress;documentRead=report;}
+      if(reply.policyRefusal){
+        if(!reply.text.trim())throw new Error('Local model returned an empty refusal');
+        const reasonUnspecified=bareNeuroDecline(result.response)!==null;
+        const saved=this.projects.saveGeneratedResponse(conversationId,context.anchor,context.replace,firmNeuroRefusal(reply.text,reasonUnspecified),state.engine,state.activeModel.id,[],[],workflow?.id,documentRead,true,reasonUnspecified?'model-decline':'model');
+        this.validated?.(result);finish('refused');return saved;
+      }
       const byFile=new Map<string,string[]>();for(const digest of digests){const snippets=byFile.get(digest.fileName)??[];snippets.push(digest.text);byFile.set(digest.fileName,snippets);}
       const heading=/r[ée]sum[ée]|synth[èe]se|en fran[çc]ais/i.test(initial.prompt)?"Synthèse par document":"Document-by-document findings";
       const overviewText=digests.length?result.response+"\n\n## "+heading+"\n"+[...byFile].map(([file,parts])=>"\n### "+file.replace(/[\r\n#]/g," ")+"\n"+parts.join("\n\n")).join("\n"):result.response;
       const reviewed=reviewCitations(overviewText,finalSources,workflow?.translation);
       const checked=context.formCheck?presentFormCheck(reviewed.text,context.formFields,context.formLanguage):{text:reviewed.text,warnings:[]};
-      let documentRead:DocumentReadReport|undefined;
-      if(this.documentProgress){const {conversationId:_,phase:__,currentFile:___,...report}=this.documentProgress;documentRead=report;}
       const saved=this.projects.saveGeneratedResponse(conversationId,context.anchor,context.replace,checked.text,state.engine,state.activeModel.id,finalSources,[...context.documentWarnings.filter(w=>!digests.length||!["Some document excerpts exceeded the context budget.","Some document excerpts were shortened to include more files.","Only the most relevant or first 24 excerpts are shown."].includes(w)&&!w.endsWith(": no excerpt fits the model context.")),...new Set(passWarnings),...reviewed.warnings,...checked.warnings],workflow?.id,documentRead);
       this.validated?.(result);finish('complete');return saved;
     }

@@ -18,7 +18,7 @@ set "NODE_PATH="
 set "NODE_COMPILE_CACHE="
 set "NODE_V8_COVERAGE="
 set "SSLKEYLOGFILE="
-echo Starting Looping AI Pocket Personal on this USB...
+echo Starting Pocket NEURO – Personal Edition on this USB...
 echo Keep this window open while you use the local browser application.
 "%POCKET_NODE%" "%POCKET_SERVER%" "%POCKET_ROOT%" --owner-approved-personal-test %POCKET_MODE%
 if errorlevel 1 goto failed

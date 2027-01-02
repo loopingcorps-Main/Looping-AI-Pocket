@@ -1,4 +1,4 @@
-import {validCompanion} from '../contracts/companion.ts';
+import {validCompanion,validCompanionAlive} from '../contracts/companion.ts';
 import fs from 'node:fs';
 import type { Preferences } from '../contracts/pocket.ts';
 import { isPerformanceProfile } from '../contracts/hardware.ts';
@@ -21,6 +21,7 @@ export function validate(value: unknown): Preferences {
     ...(v.language === undefined ? {} : { language: v.language }),
     ...(v.performanceProfile === undefined ? {} : { performanceProfile: v.performanceProfile }),
     ...(v.companion===undefined?{}:{companion:validCompanion(v.companion)}),
+    ...(v.companionAlive===undefined?{}:{companionAlive:validCompanionAlive(v.companionAlive)}),
     ...(v.nvidiaMonitoring === undefined ? {} : { nvidiaMonitoring: v.nvidiaMonitoring }) };
 }
 function read(workspace: Workspace, relative: string): Preferences {

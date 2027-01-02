@@ -1,0 +1,38 @@
+/* Shared, authenticated browser presentation. A browser cannot make the OS
+   window transparent; the genuine desktop overlay remains a native gate. */
+.chat-shell.companion-mode{display:block;position:relative;min-height:100vh;background:radial-gradient(ellipse at 85% 90%,#1e355c55,transparent 50%);}
+.companion-mode>.chat-sidebar,.companion-mode>.chat-main{display:none}
+.companion-dock{position:fixed;right:16px;bottom:16px;width:168px;z-index:11;display:flex;flex-direction:column;align-items:center;gap:3px;}
+.companion-avatar-anchor{width:168px;height:156px;pointer-events:none;}
+.companion-dock-controls{display:flex;gap:8px;padding:7px;background:#101a2bd9;border:1px solid #5da9bc65;border-radius:20px;box-shadow:0 4px 25px #0005;backdrop-filter:blur(12px);}
+.companion-dock-controls button{width:43px;height:43px;border-radius:14px;background:#ffffff0b;display:grid;place-items:center;color:#d3f7fa;}
+.companion-dock-controls button svg{width:22px;height:22px;}
+.companion-dock-controls button:hover,.companion-dock-controls button[aria-pressed=true]{background:#27738480;box-shadow:inset 0 0 0 1px #76e8f283;}
+.companion-mode>.pocky{cursor:pointer;}
+.companion-dock-alert{max-width:168px;max-height:70px;overflow:auto;background:#40232ce8;color:#ffe5eb;font-size:11px;padding:6px;border-radius:8px;overflow-wrap:anywhere;}
+.companion-mode[data-dock-panel=projects]>.chat-sidebar,.companion-mode[data-dock-panel=chat]>.chat-main,.companion-mode[data-dock-panel=settings]>.chat-main{display:flex;position:fixed;left:auto;top:auto;right:200px;bottom:16px;width:min(620px,calc(100vw - 216px));height:min(760px,calc(100vh - 32px));min-height:0;border-radius:22px;overflow:hidden;border:1px solid #6eb8cc75;background:color-mix(in srgb,var(--sidebar) 90%,transparent);backdrop-filter:blur(18px);box-shadow:0 20px 65px #0004;z-index:10;}
+.companion-mode[data-dock-panel=projects]>.chat-sidebar{width:min(360px,calc(100vw - 216px));padding:17px;}
+.companion-mode .chat-brand .collapse{display:none;}
+.companion-mode .chat-top{flex-wrap:wrap;gap:8px;padding:13px;}
+.companion-mode .chat-top-status{flex-wrap:wrap;}
+.companion-mode .chat-body,.companion-mode .conversation-column,.companion-mode .settings-surface{min-height:0;}
+.companion-mode .settings-tabs{overflow:auto;}
+.companion-mode .settings-content{overflow:auto;}
+.companion-mode .chat-welcome .pocky-home{display:none;}
+.companion-mode .chat-welcome{padding:22px 12px;}
+.companion-mode .chat-welcome h1{font-size:24px;}
+.companion-mode .composer-wrap{padding:10px 12px;}
+.companion-mode .project-panel{max-width:40%;}
+.companion-settings-actions{display:flex;flex-wrap:wrap;gap:12px;padding:14px 0;}
+/* The genuine OS window is transparent only inside the separately gated native host. */
+html[data-native-overlay=true],html[data-native-overlay=true] body{background:transparent;}
+html[data-native-overlay=true] .chat-shell.companion-mode{background:transparent;}
+html[data-native-overlay=true] .companion-dock{-webkit-app-region:drag;}
+html[data-native-overlay=true] .companion-dock-controls{-webkit-app-region:no-drag;}
+/* Grab the actual companion, not the transparent padding or title bar.
+   The OS moves the native window, so the three adjacent controls follow it. */
+html[data-native-overlay=true] .companion-mode>.pocky{-webkit-app-region:drag;cursor:grab;}
+html[data-native-overlay=true] .companion-mode>.pocky:active{cursor:grabbing;}
+html[data-native-overlay=true] .companion-mode[data-dock-panel=closed] .companion-dock-controls{background:transparent;border:0;box-shadow:none;backdrop-filter:none;}
+html[data-native-overlay=true] .companion-mode[data-dock-panel=closed] .companion-dock-controls button{border:1px solid #68bbcf7a;background:#142439b8;border-radius:50%;box-shadow:0 3px 12px #0003;}
+@media(max-width:700px){.companion-mode[data-dock-panel=projects]>.chat-sidebar,.companion-mode[data-dock-panel=chat]>.chat-main,.companion-mode[data-dock-panel=settings]>.chat-main{right:10px;bottom:226px;width:calc(100vw - 20px);height:calc(100vh - 238px);}}

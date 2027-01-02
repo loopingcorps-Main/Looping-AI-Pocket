@@ -23,7 +23,7 @@ function unlockScreen(launch:LaunchChallenge):Promise<ProfileChallenge>{
     let french=navigator.language.toLowerCase().startsWith('fr'),setup=launch.setupRequired,busy=false;
     const translate=(en:string,fr:string)=>french?fr:en;
     const dialog=document.createElement('dialog');dialog.className='pocket-unlock';dialog.setAttribute('aria-labelledby','pocket-unlock-title');
-    const brand=document.createElement('div');brand.className='unlock-brand';const icon=document.createElement('div');icon.className='logo';const wordmark=document.createElement('strong');wordmark.textContent='Looping AI Pocket';brand.append(icon,wordmark);
+    const brand=document.createElement('div');brand.className='unlock-brand';const icon=document.createElement('div');icon.className='logo';const wordmark=document.createElement('strong');wordmark.textContent='Pocket NEURO';brand.append(icon,wordmark);
     const language=document.createElement('select');language.setAttribute('aria-label','Language / Langue');for(const [value,label] of [['en','English'],['fr','Français']]){const option=document.createElement('option');option.value=value;option.textContent=label;language.append(option);}language.value=french?'fr':'en';
     const top=document.createElement('div');top.className='unlock-top';top.append(brand,language);
     const title=document.createElement('h1');title.id='pocket-unlock-title';const description=document.createElement('p');const form=document.createElement('form');form.autocomplete='off';
@@ -56,7 +56,7 @@ function chooseProfile(launch:ProfileChallenge):Promise<string>{
   return new Promise((resolve,reject)=>{
     let items=launch.profiles,busy=false;
     const dialog=document.createElement('dialog');dialog.className='pocket-unlock';dialog.setAttribute('aria-labelledby','profile-picker-title');
-    const brand=document.createElement('div');brand.className='unlock-brand';const logo=document.createElement('div');logo.className='logo';const word=document.createElement('strong');word.textContent='Looping AI Pocket';brand.append(logo,word);
+    const brand=document.createElement('div');brand.className='unlock-brand';const logo=document.createElement('div');logo.className='logo';const word=document.createElement('strong');word.textContent='Pocket NEURO';brand.append(logo,word);
     const title=document.createElement('h1');title.id='profile-picker-title';title.textContent=tr('Choose your profile','Choisissez votre profil');
     const note=document.createElement('p');note.textContent=tr('Each profile keeps its own chats, projects and files. The same USB password unlocks all profiles.','Chaque profil conserve ses discussions, projets et fichiers. Le même mot de passe USB déverrouille tous les profils.');
     const list=document.createElement('select');list.setAttribute('aria-label',tr('Profile','Profil'));list.className='profile-picker-list';

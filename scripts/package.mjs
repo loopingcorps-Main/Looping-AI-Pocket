@@ -40,9 +40,9 @@ if(platform==='win32'){
   const metadataFile = path.resolve('dist/launcher-version.cs');
   fs.writeFileSync(metadataFile, [
     'using System.Reflection;',
-    '[assembly: AssemblyTitle("Looping AI Pocket")]',
-    '[assembly: AssemblyProduct("Looping AI Pocket")]',
-    '[assembly: AssemblyDescription("Looping AI Pocket portable launcher")]',
+    '[assembly: AssemblyTitle("Pocket NEURO")]',
+    '[assembly: AssemblyProduct("Pocket NEURO")]',
+    '[assembly: AssemblyDescription("Pocket NEURO portable launcher")]',
     '[assembly: AssemblyVersion("' + version + '.0")]',
     '[assembly: AssemblyFileVersion("' + version + '.0")]',
     '[assembly: AssemblyInformationalVersion("' + version + '")]',
@@ -56,8 +56,8 @@ if(platform==='win32'){
   execFileSync('/usr/libexec/PlistBuddy',['-c','Set :CFBundleExecutable PocketLauncher',path.join(app,'Contents/Info.plist')]);
   const info = path.join(app,'Contents/Info.plist');
   try { execFileSync('/usr/libexec/PlistBuddy',['-c','Print :CFBundleDisplayName',info],{stdio:'pipe'}); }
-  catch { execFileSync('/usr/libexec/PlistBuddy',['-c','Add :CFBundleDisplayName string Looping AI Pocket',info]); }
-  execFileSync('/usr/libexec/PlistBuddy',['-c','Set :CFBundleDisplayName Looping AI Pocket',info]);
+  catch { execFileSync('/usr/libexec/PlistBuddy',['-c','Add :CFBundleDisplayName string Pocket NEURO',info]); }
+  execFileSync('/usr/libexec/PlistBuddy',['-c','Set :CFBundleDisplayName Pocket NEURO',info]);
   console.log('Unsigned development bundle. Follow signing and notarization instructions before distribution.');
 } else throw new Error('Unsupported platform');
 if (platform === 'win32') {

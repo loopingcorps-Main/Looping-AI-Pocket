@@ -31,5 +31,5 @@ let exiting=false;
 app.on('before-quit',event=>{if(!exiting){event.preventDefault();exiting=true;void supervisor.shutdown().finally(()=>app.exit(1));}});
 app.whenReady().then(async()=>{
   try{const code=await supervisor.run();exiting=true;app.exit(code);}
-  catch(error){await supervisor.shutdown().catch(()=>{});dialog.showErrorBox('Looping AI Pocket — recovery',error instanceof Error?error.message:'Managed application failed');exiting=true;app.exit(1);}
+  catch(error){await supervisor.shutdown().catch(()=>{});dialog.showErrorBox('Pocket NEURO — recovery',error instanceof Error?error.message:'Managed application failed');exiting=true;app.exit(1);}
 });

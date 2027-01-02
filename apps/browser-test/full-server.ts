@@ -14,6 +14,7 @@ import {launchDisplayMode} from '../../packages/contracts/display-mode';
 import {BrowserPersonalServices} from './full-services';
 import {replyBeforeClose,closeHttpGracefully,ejectAcknowledgement} from './graceful-close';
 import {runBrowserChecks} from './full-validation';
+import {runNeuroApiSelfTest} from './neuro-validation';
 import {APPROVED_RELEASE_PUBLIC_KEY} from '../../packages/domain/update-manager';
 import {managedChildLaunch,publishManagedHealth,awaitManagedAcknowledgement,MANAGED_RESTART_EXIT} from '../../packages/domain/update-supervisor';
 
@@ -180,6 +181,12 @@ async function main(){
   if(invalid.status!==401||foreign.status!==403||protectedData.status!==401)throw new Error('Locked session access-control checks failed');
   for(const retired of ['pocket:arbitrary-command','pocket:chat-web-research','pocket:chat-web-cancel']){let denied=false;try{await services.invoke(retired,[]);}catch{denied=true;}if(!denied)throw new Error('Unsupported operation accepted');}
   console.log('Locked browser access-control checks passed.');
+  if(process.argv.includes('--diagnostic-api-selftest')){
+    // This is never a managed/USB activation route. Only a freshly created
+    // disposable companion fixture may opt into the normal-auth HTTP exercise.
+    if(managed||path.basename(path.dirname(root))!=='test-output'||!/^companion-ui-[A-Za-z0-9]+$/.test(path.basename(root))||!vault.setupRequired()||!grant)throw Error('Disposable NEURO diagnostic workspace required');
+    await runNeuroApiSelfTest(ws,origin,grant,process.argv.includes('--diagnostic-seeded-model'),process.argv.includes('--diagnostic-model-load'));return;
+  }
   const browsers=process.platform==='darwin'?['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']:['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'];
   const edge=browsers.find(filename=>fs.existsSync(filename));if(!edge)throw new Error('A compatible installed Edge or Chrome browser is required');
   const profile=process.platform==='darwin'?'runtime/browser-full/darwin-'+process.arch+'-profile':'runtime/browser-full/profile';
@@ -195,10 +202,14 @@ async function main(){
   }
   const env=desktopPortableEnvironment(ws,process.env);
   env.TEMP=env.TMP=env.TMPDIR=ws.resolve('temp/browser-full');
+  // Explicit non-managed development diagnostic only: isolate GPU/compositor
+  // problems without altering sandbox, proxy, authentication or USB settings.
+  const diagnosticSoftwareRender=!managed&&process.argv.includes('--diagnostic-software-render');
   const child=spawn(edge,[
     '--no-pings','--disable-domain-reliability','--user-data-dir='+ws.resolve(profile),'--disk-cache-dir='+ws.resolve(cache),
     '--disable-background-networking','--disable-background-mode','--disable-sync','--disable-component-update',
     '--disable-quic','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--disable-features=Translate',
+    ...(diagnosticSoftwareRender?['--disable-gpu','--window-size=1250,850']:[]),
     '--no-first-run','--no-default-browser-check','--proxy-server='+origin,'--app='+origin+'/#'+grant
   ],{cwd:root,env,windowsHide:false,stdio:'ignore'});
   child.unref();

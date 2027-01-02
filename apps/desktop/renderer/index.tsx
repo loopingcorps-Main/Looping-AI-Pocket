@@ -8,6 +8,9 @@ import type { PocketAPI, Status, Theme } from '../../../packages/contracts/pocke
 import { PERFORMANCE_PROFILES } from '../../../packages/contracts/hardware';
 import type { PerformanceProfile } from '../../../packages/contracts/hardware';
 import { ModelManager } from './model-manager';
+import {companionDefaults,companionAliveDefaults,type CompanionPreferences,type CompanionAlivePreferences} from '../../../packages/contracts/companion';
+import {NeuroAudio} from './companion/sound';
+import {CompanionSettings} from './companion/settings';
 import { ConversationWorkspace } from './conversation-workspace';
 import { PrivacyCleanup } from './privacy-cleanup';
 import './style.css';
@@ -93,6 +96,11 @@ function App() {
   const [step,setStep] = useState(0);
   const [theme,setTheme] = useState<Theme>('dark');
   const [language,setLanguage] = useState<Language>('en');
+  const [companion,setCompanion]=useState<CompanionPreferences>(companionDefaults);
+  const [companionAlive,setCompanionAlive]=useState<CompanionAlivePreferences>(companionAliveDefaults);
+  const audioRef=useRef<NeuroAudio|null>(null);
+  audioRef.current??=new NeuroAudio();
+  const audio=audioRef.current;
   const [diagnostics,setDiagnostics] = useState(false);
   const [performanceProfile,setPerformanceProfile] = useState<PerformanceProfile>('automatic');
   const [nvidiaMonitoring,setNvidiaMonitoring] = useState(true);
@@ -123,25 +131,36 @@ function App() {
     window.pocket.status().then(s=>{
       if(!live||phaseRef.current!=='running')return;
 
-      setStatus(s);setTheme(s.preferences.theme);setDiagnostics(s.preferences.diagnostics);
+      setStatus(s);setCompanion(s.preferences.companion??companionDefaults);setCompanionAlive(s.preferences.companionAlive??companionAliveDefaults);setTheme(s.preferences.theme);setDiagnostics(s.preferences.diagnostics);
       setPerformanceProfile(s.preferences.performanceProfile??'automatic');setNvidiaMonitoring(s.preferences.nvidiaMonitoring!==false);
       setLanguage(s.preferences.language??DEPLOYMENT_PROFILES[s.deploymentProfile].defaultLanguage);
     }).catch(error=>{if(live)statusError(error);});
     return ()=>{live=false;};
   },[]);
   const hasStatus=status!==null;
+  const audioAllowed=!!(status?.deploymentProfile==='personal'&&status.protectedStorage&&companion.enabled&&status.preferences.setupComplete);
+  useEffect(()=>{
+    audio.configure(companionAlive,audioAllowed);
+  },[audio,companionAlive,audioAllowed]);
+  useEffect(()=>{
+    const activate=()=>{void audio.activate(true);};
+    const visibility=()=>{if(document.hidden)audio.hide();};
+    document.addEventListener('pointerdown',activate,{passive:true});document.addEventListener('keydown',activate);document.addEventListener('visibilitychange',visibility);
+    return ()=>{document.removeEventListener('pointerdown',activate);document.removeEventListener('keydown',activate);document.removeEventListener('visibilitychange',visibility);audio.dispose();};
+  },[audio]);
   useEffect(()=>{if(!hasStatus||phase!=='running')return;const timer=setInterval(()=>void refresh(),3000);return ()=>clearInterval(timer);},[hasStatus,phase]);
-  useEffect(() => { document.documentElement.dataset.theme=theme; document.documentElement.lang=language; },[theme,language]);
+  useEffect(() => { document.documentElement.dataset.theme=theme; document.documentElement.lang=language; document.title=language==='fr'?'Pocket NEURO – Édition personnelle':'Pocket NEURO – Personal Edition'; },[theme,language]);
   async function save(setup:boolean) {
     setBusy(true);setError('');
     try {
-      const preferences={theme,diagnostics,language,performanceProfile,nvidiaMonitoring,...(status?.deploymentProfile==='personal'&&status.preferences.companion?{companion:status.preferences.companion}:{})};
+      const preferences={theme,diagnostics,language,performanceProfile,nvidiaMonitoring,...(status?.deploymentProfile==='personal'?{companion,companionAlive}:{})};
       const next=await (setup?window.pocket.initialize(preferences):window.pocket.preferences(preferences));
       setStatus(next);if(setup)setStep(5);
     } catch(e){setError(String(e));} finally{setBusy(false);}
   }
   async function eject(){
     if(phaseRef.current!=='running')return;
+    audio.play('shutdown',true);
     setError('');transition('closing');
     try{
       const result=await window.pocket.prepareEject();
@@ -167,14 +186,14 @@ function App() {
   if(!status)return <main className="loading" role="status">{error||t('Checking portable workspace…')}</main>;
   const institutional=status.deploymentProfile==='institutional';
   const wizard=!status.preferences.setupComplete||step===5;
-  if(!wizard)return <ConversationWorkspace status={status} language={language} closing={closing} appError={error||status.error||undefined} save={()=>void save(false)} eject={()=>void eject()} settings={{
-    General:<section className="pane">{generalSettings}<div className="setting"><strong>{t('Startup behaviour')}</strong><span>{t('Open AI Chat')}</span></div></section>,
+  if(!wizard)return <ConversationWorkspace companion={companion} companionAlive={companionAlive} neuroAudio={audio} onCompanionMove={(x,y)=>setCompanion(v=>({...v,x,y}))} status={status} language={language} closing={closing} appError={error||status.error||undefined} save={()=>void save(false)} eject={()=>void eject()} settings={{
+    General:<><section className="pane">{generalSettings}<div className="setting"><strong>{t('Startup behaviour')}</strong><span>{t('Open AI Chat')}</span></div></section>{!institutional&&<CompanionSettings value={companion} change={setCompanion} alive={companionAlive} changeAlive={setCompanionAlive} previewSound={()=>audio.preview()} language={language}/>}</>,
     'AI Models':<ModelManager status={status} language={language}/>,
     'Privacy and Security':<section className="pane">{privacySettings}{networkSettings}{status.personalProfile&&<p>{t('Active profile')}: <strong>{status.personalProfile.name}</strong> · {t('Close and relaunch Pocket to add, rename, delete or switch profiles.')}</p>}<dl><dt>{t('Profile location')}</dt><dd className="path">{status.policy.profile}</dd><dt>{t('Temporary files')}</dt><dd className="path">{status.policy.temporary}</dd><dt>{t('Renderer session')}</dt><dd>{t(status.policy.session)}</dd><dt>{t('Data storage')}</dt><dd className="path">{status.root}</dd></dl><p>{t(status.protectedStorage?'Password-protected USB storage. Conversations, project files and reports are encrypted. Exported copies are readable by other software.':'Project records are currently unencrypted. Use fictional data only.')}</p><PrivacyCleanup language={language} locked={institutional} browserTest={status.runtimeMode==='browser-test'}/></section>,
     Advanced:<><section className="pane">{advancedSettings}</section><HardwarePanel status={status} language={language}/><EnginePanel status={status} language={language}/><section className="pane"><h2>{t('Application processes')}</h2><div className="processes">{status.processes.map(p=><span key={p.pid}>{p.type} · PID {p.pid}</span>)}</div></section></>
   }}/>;
   return <div className="app">
-    <aside><div className="brand"><div className="logo" aria-hidden="true"/><div><b>Looping AI</b><small>POCKET</small></div></div>
+    <aside><div className="brand"><div className="logo" aria-hidden="true"/><div><b>Pocket NEURO</b><small>LOOPING CORPS</small></div></div>
       <div className="sidebar-caption">{t(institutional?'Institutional Edition':'Personal Edition')}</div>
       <nav><span className="sidebar-caption">{t('Setup')}</span></nav>
       <div className="side-bottom"><div className="connection"><i/>{t('Offline mode')}</div><button className="eject" disabled={closing} onClick={eject}>⏏ {t(institutional?'Close application':'Close and prepare to eject')}</button><small>{t('Version')} {status.version}</small></div>
@@ -192,7 +211,7 @@ function App() {
       {step===5&&<><h2>{t('Your workspace is ready')}</h2><p>{t('Directory integrity')}: {t(status.initialized?'Verified':'Incomplete')}. {t('Document analysis and native inference are awaiting validation.')}</p></>}
       <div className="actions">{step>0&&step<5&&<button className="secondary" onClick={()=>setStep(step-1)}>{t('Back')}</button>}<button className="primary" disabled={busy||!status.valid} onClick={()=>step===4?save(true):step===5?setStep(0):setStep(step+1)}>{t(busy?'Initialising…':step===4?'Initialise workspace':step===5?'Open AI Chat':'Continue')}</button></div>
     </section>
-    <footer>{t('Local workspace')} · {t(status.valid?'Connected':'Unavailable')} <span>Looping AI Pocket</span></footer></main>
+    <footer>{t('Local workspace')} · {t(status.valid?'Connected':'Unavailable')} <span>Pocket NEURO</span></footer></main>
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

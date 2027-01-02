@@ -79,6 +79,6 @@ func run() throws {
     exit(process.terminationStatus)
 }
 do { try run() } catch {
-    let alert = NSAlert(); alert.messageText = "Looping AI Pocket — startup"; alert.informativeText = error.localizedDescription; alert.runModal()
+    let alert = NSAlert(); alert.messageText = "Pocket NEURO — startup"; alert.informativeText = error.localizedDescription; alert.runModal()
     exit(1)
 }

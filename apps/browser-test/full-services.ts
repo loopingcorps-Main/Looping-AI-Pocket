@@ -147,7 +147,7 @@ export class BrowserPersonalServices {
     if(this.closing||this.cleanup.isRunning()||this.configError)throw new Error(this.configError??'Preferences unavailable');
     if(!setup&&!this.config.preferences.setupComplete)throw new Error('Complete setup first');const value=parseSettings(input);
     if(setup)this.workspace.initialize();
-    const preferences:Preferences={...this.config.preferences,...(value.companion?{companion:value.companion}:{}),theme:value.theme,diagnostics:value.diagnostics,language:value.language??this.config.preferences.language??'en',performanceProfile:value.performanceProfile??this.config.preferences.performanceProfile??'automatic',nvidiaMonitoring:value.nvidiaMonitoring??this.config.preferences.nvidiaMonitoring??true,setupComplete:setup||this.config.preferences.setupComplete};
+    const preferences:Preferences={...this.config.preferences,...(value.companion?{companion:value.companion}:{}),...(value.companionAlive?{companionAlive:value.companionAlive}:{}),theme:value.theme,diagnostics:value.diagnostics,language:value.language??this.config.preferences.language??'en',performanceProfile:value.performanceProfile??this.config.preferences.performanceProfile??'automatic',nvidiaMonitoring:value.nvidiaMonitoring??this.config.preferences.nvidiaMonitoring??true,setupComplete:setup||this.config.preferences.setupComplete};
     saveConfig(this.workspace,preferences);this.config={preferences,recovery:null};logEvent(this.workspace,preferences.diagnostics,setup?'workspace_initialized':'preferences_updated');return this.status();
   }
   async invoke(channel:unknown,args:unknown):Promise<unknown>{
